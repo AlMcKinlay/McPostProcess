@@ -445,16 +445,35 @@ function readRequestBody(req, { maxBytes = 2_000_000 } = {}) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let totalLength = 0;
+    let tooLarge = false;
+    let settled = false;
     req.on("data", (chunk) => {
+      // Keep draining the request after it crosses the limit, but don't retain any
+      // more bytes. A sender can continue streaming after the first oversized chunk.
+      if (tooLarge) {
+        return;
+      }
       totalLength += chunk.length;
       if (totalLength > maxBytes) {
+        tooLarge = true;
+        settled = true;
         reject(new Error("Request body too large"));
         return;
       }
       chunks.push(chunk);
     });
-    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
-    req.on("error", reject);
+    req.on("end", () => {
+      if (!settled) {
+        settled = true;
+        resolve(Buffer.concat(chunks).toString("utf8"));
+      }
+    });
+    req.on("error", (error) => {
+      if (!settled) {
+        settled = true;
+        reject(error);
+      }
+    });
   });
 }
 
@@ -1269,7 +1288,13 @@ function startServer({
     }
 
     if (req.method === "POST" && pathname === "/api/discover") {
-      const body = await readRequestBody(req);
+      let body;
+      try {
+        body = await readRequestBody(req);
+      } catch (error) {
+        sendJson(res, 413, { success: false, error: error.message });
+        return;
+      }
       // Streamed NDJSON: progress events go out the moment each pipeline step starts,
       // instead of arriving as a lump when the whole request finishes.
       const stream = startNdjsonStream(res);
@@ -4017,7 +4042,13 @@ function startServer({
     }
 
     if (req.method === "POST" && pathname === "/api/run") {
-      const body = await readRequestBody(req);
+      let body;
+      try {
+        body = await readRequestBody(req);
+      } catch (error) {
+        sendJson(res, 413, { success: false, error: error.message });
+        return;
+      }
       const stream = startNdjsonStream(res);
       try {
         const payload = JSON.parse(body || "{}");
