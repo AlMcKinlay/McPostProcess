@@ -441,6 +441,15 @@ function sendJson(res, statusCode, payload) {
   res.end(JSON.stringify(payload, null, 2));
 }
 
+function escapeHtml(text) {
+  return String(text)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/\"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 function readRequestBody(req, { maxBytes = 2_000_000 } = {}) {
   return new Promise((resolve, reject) => {
     const chunks = [];
@@ -3303,7 +3312,9 @@ function startServer({
       } catch (error) {
         res.statusCode = 400;
         res.setHeader("Content-Type", "text/html; charset=utf-8");
-        res.end(`<h2>YouTube authorization failed</h2><p>${error.message}</p>`);
+        res.end(
+          `<h2>YouTube authorization failed</h2><p>${escapeHtml(error.message)}</p>`,
+        );
       }
       return;
     }
