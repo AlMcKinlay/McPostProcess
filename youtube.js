@@ -13,6 +13,8 @@ const UPLOAD_SCOPE = "https://www.googleapis.com/auth/youtube.upload";
 const PLAYLISTS_ENDPOINT = "https://www.googleapis.com/youtube/v3/playlists";
 const PLAYLIST_ITEMS_ENDPOINT =
   "https://www.googleapis.com/youtube/v3/playlistItems";
+const REQUEST_TIMEOUT_MS = 30_000;
+const UPLOAD_IDLE_TIMEOUT_MS = 60_000;
 // youtube.upload cannot touch playlists; this is the scope that can read and edit
 // them. Tokens granted before it was requested can upload but not manage playlists.
 const MANAGE_SCOPE = "https://www.googleapis.com/auth/youtube";
@@ -75,6 +77,7 @@ async function postTokenRequest(params, tokenEndpoint) {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams(params).toString(),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
@@ -135,6 +138,7 @@ async function youtubeApiRequest({
       ...(body ? { "content-type": "application/json; charset=utf-8" } : {}),
     },
     ...(body ? { body: JSON.stringify(body) } : {}),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
@@ -253,6 +257,7 @@ async function uploadVideoToYoutube({
       "x-upload-content-length": String(stat.size),
     },
     body: JSON.stringify({ snippet, status }),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   if (!initResponse.ok) {
     const body = await initResponse.text().catch(() => "");
@@ -298,6 +303,11 @@ async function uploadVideoToYoutube({
         });
       },
     );
+    request.setTimeout(UPLOAD_IDLE_TIMEOUT_MS, () => {
+      request.destroy(
+        new Error(`YouTube upload stalled for ${UPLOAD_IDLE_TIMEOUT_MS}ms`),
+      );
+    });
     request.on("error", reject);
 
     let sentBytes = 0;

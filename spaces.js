@@ -2,6 +2,7 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const http = require("node:http");
 const https = require("node:https");
+const REQUEST_IDLE_TIMEOUT_MS = 60_000;
 
 // DigitalOcean Spaces speaks the S3 protocol, and a single signed PUT covers files up
 // to 5GB - far past any episode - so the upload needs no SDK, just AWS SigV4 signing
@@ -169,6 +170,11 @@ async function uploadFileToSpaces({
         });
       },
     );
+    request.setTimeout(REQUEST_IDLE_TIMEOUT_MS, () => {
+      request.destroy(
+        new Error(`Spaces upload stalled for ${REQUEST_IDLE_TIMEOUT_MS}ms`),
+      );
+    });
     request.on("error", reject);
 
     let sentBytes = 0;
@@ -252,6 +258,11 @@ function setObjectAcl({
         });
       },
     );
+    request.setTimeout(REQUEST_IDLE_TIMEOUT_MS, () => {
+      request.destroy(
+        new Error(`Spaces ACL update stalled for ${REQUEST_IDLE_TIMEOUT_MS}ms`),
+      );
+    });
     request.on("error", reject);
     request.end();
   });
