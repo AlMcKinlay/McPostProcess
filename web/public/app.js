@@ -3014,6 +3014,13 @@ function setAiAnalysisProgressUi(active, job = null) {
 
 async function pollVideoStatus(episodeDir) {
   persistActiveVideoEpisodeDir(episodeDir);
+  const isSelectedEpisode = () =>
+    !currentEpisodeDir || episodeDir === currentEpisodeDir;
+  const clearPersistedTracking = () => {
+    if (readPersistedVideoEpisodeDir() === episodeDir) {
+      persistActiveVideoEpisodeDir("");
+    }
+  };
 
   let videoLineId = findStatusLineId("MP4 generation");
   if (videoLineId === null) {
@@ -3048,8 +3055,10 @@ async function pollVideoStatus(episodeDir) {
         missingPolls += 1;
         if (missingPolls >= 3) {
           clearInterval(spinner);
-          persistActiveVideoEpisodeDir("");
-          setVideoRenderUiState(false);
+          clearPersistedTracking();
+          if (isSelectedEpisode()) {
+            setVideoRenderUiState(false);
+          }
           setStatusLine(
             videoLineId,
             "ℹ The tracked MP4 render's state no longer exists; cleared stale tracking.",
@@ -3062,22 +3071,26 @@ async function pollVideoStatus(episodeDir) {
 
       if (mp4.status === "completed") {
         clearInterval(spinner);
-        persistActiveVideoEpisodeDir("");
-        setVideoRenderUiState(false);
-        setVideoRenderCompletedUiState(true);
-        // The completed-state call above hides the clip section, and the suggestions
-        // from the run were stored (not shown) while the render was in flight - this
-        // re-render is what puts the cards and the generate button on screen.
-        renderClipSuggestions(currentClipSuggestions);
+        clearPersistedTracking();
+        if (isSelectedEpisode()) {
+          setVideoRenderUiState(false);
+          setVideoRenderCompletedUiState(true);
+          // The completed-state call above hides the clip section, and the suggestions
+          // from the run were stored (not shown) while the render was in flight - this
+          // re-render is what puts the cards and the generate button on screen.
+          renderClipSuggestions(currentClipSuggestions);
+        }
         setStatusLine(videoLineId, "✓ MP4 generation complete");
         return { status: "completed" };
       } else if (mp4.status === "interrupted") {
         clearInterval(spinner);
-        persistActiveVideoEpisodeDir("");
-        setVideoRenderUiState(false);
-        setVideoRenderCompletedUiState(false);
-        previewSection.style.display = "block";
-        shownotesLinksSection.style.display = "block";
+        clearPersistedTracking();
+        if (isSelectedEpisode()) {
+          setVideoRenderUiState(false);
+          setVideoRenderCompletedUiState(false);
+          previewSection.style.display = "block";
+          shownotesLinksSection.style.display = "block";
+        }
         setStatusLine(
           videoLineId,
           "ℹ Previous MP4 generation was interrupted by a server restart. Start a new run to continue.",
@@ -3085,13 +3098,15 @@ async function pollVideoStatus(episodeDir) {
         return { status: "interrupted", error: mp4.error };
       } else if (mp4.status === "failed") {
         clearInterval(spinner);
-        persistActiveVideoEpisodeDir("");
-        setVideoRenderUiState(false);
-        setVideoRenderCompletedUiState(false);
-        // Approve is enabled again after a failure, so what it acts on must be
-        // visible too - otherwise the re-approve happens blind.
-        previewSection.style.display = "block";
-        shownotesLinksSection.style.display = "block";
+        clearPersistedTracking();
+        if (isSelectedEpisode()) {
+          setVideoRenderUiState(false);
+          setVideoRenderCompletedUiState(false);
+          // Approve is enabled again after a failure, so what it acts on must be
+          // visible too - otherwise the re-approve happens blind.
+          previewSection.style.display = "block";
+          shownotesLinksSection.style.display = "block";
+        }
         setStatusLine(videoLineId, `❌ MP4 generation failed: ${mp4.error}`);
         return { status: "failed", error: mp4.error };
       } else {
@@ -5184,16 +5199,6 @@ async function pollAiAnalysis(episodeDir) {
       if (job.status === "completed") {
         // The full state rides in the same response: findings and suggestions go
         // straight on screen, exactly as a discovery restore would place them.
-        currentTranscriptFindings = (
-          data.transcriptReview?.findings || []
-        ).filter(
-          (finding) =>
-            finding.confidence !== "high" &&
-            !dismissedTranscriptQuotes.has(finding.quote),
-        );
-        renderTranscriptFixSection();
-        clipApprovalState = [];
-        renderClipSuggestions(data.clipSuggestions || []);
         // A run whose LLM steps never succeeded is not a success, whatever the job's
         // terminal status says.
         const counts = `${job.findings ?? 0} transcript finding(s), ${job.fixesApplied ?? 0} fix(es) applied, ${job.clipCount ?? 0} clip suggestion(s) (${job.clipSource || "heuristic"})${
@@ -5209,6 +5214,19 @@ async function pollAiAnalysis(episodeDir) {
             ? `⚠ AI analysis finished with problems - ${counts}`
             : `✓ AI analysis complete - ${counts}`,
         );
+        if (episodeDir !== currentEpisodeDir) {
+          return;
+        }
+        currentTranscriptFindings = (
+          data.transcriptReview?.findings || []
+        ).filter(
+          (finding) =>
+            finding.confidence !== "high" &&
+            !dismissedTranscriptQuotes.has(finding.quote),
+        );
+        renderTranscriptFixSection();
+        clipApprovalState = [];
+        renderClipSuggestions(data.clipSuggestions || []);
         if (job.reviewError) {
           addStatus(`⚠ Transcript check failed: ${job.reviewError}`);
         }
