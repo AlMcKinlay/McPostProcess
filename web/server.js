@@ -2972,7 +2972,13 @@ function startServer({
     // running here at post time. Streamed NDJSON: the uploads are the slow part and
     // their progress should reach the UI live.
     if (req.method === "POST" && pathname === "/api/schedule-clips") {
-      const body = await readRequestBody(req);
+      let body;
+      try {
+        body = await readRequestBody(req);
+      } catch (error) {
+        sendJson(res, 413, { success: false, error: error.message });
+        return;
+      }
       const stream = startNdjsonStream(res);
       try {
         const payload = JSON.parse(body || "{}");
@@ -3155,7 +3161,13 @@ function startServer({
     // so upload progress reaches the UI live; a repeat click with an unchanged file is
     // a no-op answered from the state file's upload record.
     if (req.method === "POST" && pathname === "/api/upload-mp3") {
-      const body = await readRequestBody(req);
+      let body;
+      try {
+        body = await readRequestBody(req);
+      } catch (error) {
+        sendJson(res, 413, { success: false, error: error.message });
+        return;
+      }
       const stream = startNdjsonStream(res);
       try {
         const payload = JSON.parse(body || "{}");
@@ -3324,7 +3336,13 @@ function startServer({
     // then). YouTube cannot replace a video's file, so a recorded upload is final for
     // the episode unless its state is cleared.
     if (req.method === "POST" && pathname === "/api/upload-youtube") {
-      const body = await readRequestBody(req);
+      let body;
+      try {
+        body = await readRequestBody(req);
+      } catch (error) {
+        sendJson(res, 413, { success: false, error: error.message });
+        return;
+      }
       const stream = startNdjsonStream(res);
       try {
         const payload = JSON.parse(body || "{}");
