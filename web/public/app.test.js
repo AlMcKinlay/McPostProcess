@@ -117,6 +117,7 @@ function loadApp({
   };
 
   const context = {
+    PostprocessJobTracker: require("./job-tracker"),
     document,
     window: {
       addEventListener() {},

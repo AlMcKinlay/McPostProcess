@@ -117,12 +117,9 @@ let titleSuggestionsManualOpen = false;
 let currentRunResult = null;
 let currentClipSuggestions = [];
 let clipApprovalState = [];
-let activeVideoEpisodeDir = null;
-let activeVideoStatusPoll = null;
-let activeClipEpisodeDir = null;
-let activeClipStatusPoll = null;
 let episodeSelectionVersion = 0;
 let isGeneratingClips = false;
+let clipGenerationRequestEpisodeDir = null;
 let isVideoRenderInProgress = false;
 // True only while the /api/run request itself is outstanding: the run rewrites the MP3
 // (chapter-image embed) that clip generation reads, so queueing must wait for the
@@ -161,6 +158,10 @@ async function fetchEpisodeState(episodeDir) {
   );
   return res.json();
 }
+
+const jobTracker = globalThis.PostprocessJobTracker.createJobTracker({
+  fetchState: fetchEpisodeState,
+});
 
 function setVideoRenderUiState(inProgress) {
   isVideoRenderInProgress = Boolean(inProgress);
@@ -1906,11 +1907,11 @@ function renderClipCueEditor(container, suggestion, { cues, editable }) {
 
 function isClipGenerationActiveForCurrentEpisode() {
   return (
-    isGeneratingClips ||
-    Boolean(
-      activeClipEpisodeDir &&
-      (!currentEpisodeDir || activeClipEpisodeDir === currentEpisodeDir),
-    )
+    (isGeneratingClips &&
+      (!currentEpisodeDir || clipGenerationRequestEpisodeDir === currentEpisodeDir)) ||
+    (currentEpisodeDir
+      ? jobTracker.isTracking("clipGeneration", currentEpisodeDir)
+      : jobTracker.isTracking("clipGeneration"))
   );
 }
 
@@ -3012,8 +3013,7 @@ function setAiAnalysisProgressUi(active, job = null) {
   aiAnalysisProgressFill.style.width = `${percent}%`;
 }
 
-async function pollVideoStatus(episodeDir) {
-  persistActiveVideoEpisodeDir(episodeDir);
+function pollVideoStatus(episodeDir) {
   const isSelectedEpisode = () =>
     !currentEpisodeDir || episodeDir === currentEpisodeDir;
   const clearPersistedTracking = () => {
@@ -3027,64 +3027,53 @@ async function pollVideoStatus(episodeDir) {
     videoLineId = addStatus("| MP4 generation in progress... 0% (starting)");
   }
 
-  const frames = ["|", "/", "-", "\\"];
-  let frameIndex = 0;
-  let latestPercent = 0;
-  let latestDetail = "MP4 generation in progress...";
-  let missingPolls = 0;
-  const spinner = setInterval(() => {
-    setStatusLine(
-      videoLineId,
-      `${frames[frameIndex % frames.length]} MP4 generation ${latestPercent}% - ${latestDetail}`,
-    );
-    frameIndex += 1;
-  }, 250);
-
-  for (;;) {
-    await new Promise((resolve) => setTimeout(resolve, 5000));
-
-    try {
-      const data = await fetchEpisodeState(episodeDir);
-      const mp4 = data.exists ? data.jobs?.mp4Render : null;
-
-      // A run that is starting writes its job within moments, so repeated misses mean
-      // the state is gone for good (reset, or the episode folder was renamed).
-      // Without this bail-out stale persisted tracking kept the UI in "render in
-      // progress" - with every button disabled - forever.
-      if (!mp4) {
-        missingPolls += 1;
-        if (missingPolls >= 3) {
-          clearInterval(spinner);
-          clearPersistedTracking();
-          if (isSelectedEpisode()) {
-            setVideoRenderUiState(false);
-          }
-          setStatusLine(
-            videoLineId,
-            "ℹ The tracked MP4 render's state no longer exists; cleared stale tracking.",
-          );
-          return { status: "missing" };
-        }
-        continue;
+  return jobTracker.track({
+    episodeDir,
+    jobName: "mp4Render",
+    intervalMs: 5000,
+    onEvent(event) {
+      if (event.type === "connection") {
+        addStatus(
+          event.status === "degraded"
+            ? "⚠ MP4 status connection is unavailable; retrying with backoff."
+            : "✓ MP4 status connection restored.",
+        );
+        return;
       }
-      missingPolls = 0;
-
-      if (mp4.status === "completed") {
-        clearInterval(spinner);
+      if (event.type === "missing") {
         clearPersistedTracking();
         if (isSelectedEpisode()) {
           setVideoRenderUiState(false);
+        }
+        setStatusLine(
+          videoLineId,
+          "ℹ The tracked MP4 render's state no longer exists; cleared stale tracking.",
+        );
+        return;
+      }
+      if (event.type === "state") {
+        const mp4 = event.job;
+        const percent = Math.max(0, Math.min(100, Math.round(Number(mp4.percent) || 0)));
+        const detail = buildVideoProgressDetail(mp4);
+        setStatusLine(videoLineId, `MP4 generation ${percent}% - ${detail}`);
+        if (isSelectedEpisode()) {
+          setVideoRenderProgressUi(true, mp4);
+        }
+        return;
+      }
+      if (event.type !== "terminal") {
+        return;
+      }
+
+      clearPersistedTracking();
+      if (event.status === "completed") {
+        if (isSelectedEpisode()) {
+          setVideoRenderUiState(false);
           setVideoRenderCompletedUiState(true);
-          // The completed-state call above hides the clip section, and the suggestions
-          // from the run were stored (not shown) while the render was in flight - this
-          // re-render is what puts the cards and the generate button on screen.
           renderClipSuggestions(currentClipSuggestions);
         }
         setStatusLine(videoLineId, "✓ MP4 generation complete");
-        return { status: "completed" };
-      } else if (mp4.status === "interrupted") {
-        clearInterval(spinner);
-        clearPersistedTracking();
+      } else if (event.status === "interrupted") {
         if (isSelectedEpisode()) {
           setVideoRenderUiState(false);
           setVideoRenderCompletedUiState(false);
@@ -3095,40 +3084,17 @@ async function pollVideoStatus(episodeDir) {
           videoLineId,
           "ℹ Previous MP4 generation was interrupted by a server restart. Start a new run to continue.",
         );
-        return { status: "interrupted", error: mp4.error };
-      } else if (mp4.status === "failed") {
-        clearInterval(spinner);
-        clearPersistedTracking();
+      } else if (event.status === "failed") {
         if (isSelectedEpisode()) {
           setVideoRenderUiState(false);
           setVideoRenderCompletedUiState(false);
-          // Approve is enabled again after a failure, so what it acts on must be
-          // visible too - otherwise the re-approve happens blind.
           previewSection.style.display = "block";
           shownotesLinksSection.style.display = "block";
         }
-        setStatusLine(videoLineId, `❌ MP4 generation failed: ${mp4.error}`);
-        return { status: "failed", error: mp4.error };
-      } else {
-        if (typeof mp4.percent === "number") {
-          latestPercent = Math.max(0, Math.min(100, Math.round(mp4.percent)));
-        }
-        latestDetail = buildVideoProgressDetail(mp4);
-        if (!currentEpisodeDir || episodeDir === currentEpisodeDir) {
-          setVideoRenderProgressUi(true, mp4);
-        }
-        setStatusLine(
-          videoLineId,
-          `${frames[frameIndex % frames.length]} MP4 generation ${latestPercent}% - ${latestDetail}`,
-        );
+        setStatusLine(videoLineId, `❌ MP4 generation failed: ${event.job.error}`);
       }
-      // still "running" — keep polling
-    } catch {
-      // network error — keep polling
-    }
-  }
-
-  // unreachable: loop returns on completion/failure states
+    },
+  });
 }
 
 // Checks the real status before claiming anything: a render that finished while the
@@ -3168,7 +3134,7 @@ function resumeVideoStatusPollingFromDiscover(discovered) {
   }
 
   const episodeDir = String(discovered.episodeDir || "").trim();
-  if (!episodeDir || activeVideoEpisodeDir === episodeDir) {
+  if (!episodeDir || jobTracker.isTracking("mp4Render", episodeDir)) {
     return;
   }
 
@@ -3179,164 +3145,82 @@ function resumeVideoStatusPollingFromDiscover(discovered) {
   });
 }
 
-async function pollClipGenerationStatus(episodeDir) {
-  persistActiveClipEpisodeDir(episodeDir);
-
+function pollClipGenerationStatus(episodeDir) {
   let lineId = findStatusLineId("Clip generation");
   if (lineId === null) {
     lineId = addStatus("⏳ Clip generation queued...");
   }
-
-  let missingPolls = 0;
-  for (;;) {
-    await new Promise((resolve) => setTimeout(resolve, 2000));
-
-    try {
-      const data = await fetchEpisodeState(episodeDir);
-      const clip = data.exists ? data.jobs?.clipGeneration : null;
-
-      // The clip job is written before the queue endpoint even responds, so
-      // repeatedly finding no state (or no clip job in it) means the tracked run's
-      // state is gone - stop polling instead of holding the Cancel button forever.
-      if (!clip || !clip.status) {
-        missingPolls += 1;
-        if (missingPolls >= 3) {
-          persistActiveClipEpisodeDir("");
-          setStatusLine(
-            lineId,
-            "ℹ The tracked clip run's status is no longer available; cleared stale tracking.",
-          );
-          return { status: "missing" };
-        }
-        continue;
-      }
-      missingPolls = 0;
-
-      if (clip.status === "waiting") {
-        setStatusLine(
-          lineId,
-          `⏳ Clip generation waiting for MP4 render... ${clip.current || 0}/${clip.total || 0} done (${clip.remaining || clip.total || 0} remaining)`,
-        );
-        if (!currentEpisodeDir || episodeDir === currentEpisodeDir) {
-          setClipGenerationProgressUi(true, clip);
-          publishClipsState.textContent = formatPublishClipsState(data).text;
-        }
-        continue;
-      }
-
-      if (clip.status === "running") {
-        setStatusLine(
-          lineId,
-          `⏳ Clip generation ${clip.percent || 0}% - ${clip.current || 0}/${clip.total || 0} done (${clip.remaining || 0} remaining)`,
-        );
-        if (!currentEpisodeDir || episodeDir === currentEpisodeDir) {
-          setClipGenerationProgressUi(true, clip);
-          publishClipsState.textContent = formatPublishClipsState(data).text;
-        }
-        continue;
-      }
-
-      if (clip.status === "completed") {
-        persistActiveClipEpisodeDir("");
-        setStatusLine(
-          lineId,
-          `✓ Clip generation complete - ${clip.current || 0}/${clip.total || 0} done`,
-        );
-        return { status: "completed", clipGeneration: clip };
-      }
-
-      if (clip.status === "interrupted") {
-        persistActiveClipEpisodeDir("");
-        setStatusLine(
-          lineId,
-          `ℹ Clip generation was interrupted by a server restart after ${clip.current || 0}/${clip.total || 0} done. Generate again to continue.`,
-        );
-        return { status: "interrupted", clipGeneration: clip };
-      }
-
-      if (clip.status === "failed") {
-        persistActiveClipEpisodeDir("");
-        setStatusLine(
-          lineId,
-          `❌ Clip generation failed after ${clip.current || 0}/${clip.total || 0} done`,
-        );
-        addStatus(
-          `❌ Clip generation failed: ${clip.error || "Unknown error"}`,
-        );
-        return { status: "failed", clipGeneration: clip };
-      }
-
-      if (clip.status === "cancelled") {
-        persistActiveClipEpisodeDir("");
-        setStatusLine(
-          lineId,
-          `⏹ Clip generation cancelled after ${clip.current || 0}/${clip.total || 0} clip(s) finished`,
-        );
-        return { status: "cancelled", clipGeneration: clip };
-      }
-    } catch {
-      // keep polling
+  const clearPersistedTracking = () => {
+    if (readPersistedClipEpisodeDir() === episodeDir) {
+      persistActiveClipEpisodeDir("");
     }
-  }
-}
-
-function startClipStatusPolling(
-  episodeDir,
-  { startMessage = "", initialClip = null } = {},
-) {
-  const normalizedEpisodeDir = String(episodeDir || "").trim();
-  if (!normalizedEpisodeDir) {
-    return Promise.resolve({ status: "pending" });
-  }
-
-  if (
-    activeClipStatusPoll &&
-    activeClipStatusPoll.episodeDir === normalizedEpisodeDir
-  ) {
-    return activeClipStatusPoll.promise;
-  }
-
-  activeClipEpisodeDir = normalizedEpisodeDir;
-  cancelClipsButton.disabled = false;
-  if (!currentEpisodeDir || currentEpisodeDir === normalizedEpisodeDir) {
-    setClipGenerationProgressUi(true, initialClip);
-  }
-  if (startMessage) {
-    addStatus(startMessage);
-  }
-
-  const pollPromise = pollClipGenerationStatus(normalizedEpisodeDir).finally(
-    () => {
-      if (
-        activeClipStatusPoll &&
-        activeClipStatusPoll.episodeDir === normalizedEpisodeDir
-      ) {
-        activeClipStatusPoll = null;
-      }
-      if (activeClipEpisodeDir === normalizedEpisodeDir) {
-        activeClipEpisodeDir = null;
-      }
-      isGeneratingClips = false;
-      if (!currentEpisodeDir || currentEpisodeDir === normalizedEpisodeDir) {
-        setClipGenerationProgressUi(false);
-        renderClipSuggestions(currentClipSuggestions);
-        renderPublishChecklist();
-      }
-    },
-  );
-
-  activeClipStatusPoll = {
-    episodeDir: normalizedEpisodeDir,
-    promise: pollPromise,
   };
 
-  pollPromise.then((outcome) => {
-    if (outcome?.status === "completed") {
-      renderBufferSchedulePanel();
-    }
+  return jobTracker.track({
+    episodeDir,
+    jobName: "clipGeneration",
+    intervalMs: 2000,
+    onEvent(event) {
+      const clip = event.job;
+      const selected = !currentEpisodeDir || episodeDir === currentEpisodeDir;
+      if (event.type === "connection") {
+        addStatus(event.status === "degraded"
+          ? "⚠ Clip status connection is unavailable; retrying with backoff."
+          : "✓ Clip status connection restored.");
+        return;
+      }
+      if (event.type === "missing") {
+        clearPersistedTracking();
+        setStatusLine(lineId, "ℹ The tracked clip run's status is no longer available; cleared stale tracking.");
+        return;
+      }
+      if (event.type === "state") {
+        const waiting = clip.status === "waiting";
+        setStatusLine(lineId, waiting
+          ? `⏳ Clip generation waiting for MP4 render... ${clip.current || 0}/${clip.total || 0} done (${clip.remaining || clip.total || 0} remaining)`
+          : `⏳ Clip generation ${clip.percent || 0}% - ${clip.current || 0}/${clip.total || 0} done (${clip.remaining || 0} remaining)`);
+        if (selected) {
+          setClipGenerationProgressUi(true, clip);
+          publishClipsState.textContent = formatPublishClipsState(event.data).text;
+        }
+        return;
+      }
+      if (event.type !== "terminal") return;
+      clearPersistedTracking();
+      if (event.status === "completed") {
+        setStatusLine(lineId, `✓ Clip generation complete - ${clip.current || 0}/${clip.total || 0} done`);
+      } else if (event.status === "interrupted") {
+        setStatusLine(lineId, `ℹ Clip generation was interrupted by a server restart after ${clip.current || 0}/${clip.total || 0} done. Generate again to continue.`);
+      } else if (event.status === "failed") {
+        setStatusLine(lineId, `❌ Clip generation failed after ${clip.current || 0}/${clip.total || 0} done`);
+        addStatus(`❌ Clip generation failed: ${clip.error || "Unknown error"}`);
+      } else if (event.status === "cancelled") {
+        setStatusLine(lineId, `⏹ Clip generation cancelled after ${clip.current || 0}/${clip.total || 0} clip(s) finished`);
+      }
+    },
   });
+}
 
-  return pollPromise;
+function startClipStatusPolling(episodeDir, { startMessage = "", initialClip = null } = {}) {
+  const normalizedEpisodeDir = String(episodeDir || "").trim();
+  if (!normalizedEpisodeDir) return Promise.resolve({ status: "pending" });
+
+  persistActiveClipEpisodeDir(normalizedEpisodeDir);
+  if (!currentEpisodeDir || currentEpisodeDir === normalizedEpisodeDir) {
+    cancelClipsButton.disabled = false;
+    setClipGenerationProgressUi(true, initialClip);
+  }
+  if (startMessage) addStatus(startMessage);
+
+  return pollClipGenerationStatus(normalizedEpisodeDir).then((outcome) => {
+    if (!currentEpisodeDir || currentEpisodeDir === normalizedEpisodeDir) {
+      setClipGenerationProgressUi(false);
+      renderClipSuggestions(currentClipSuggestions);
+      renderPublishChecklist();
+      if (outcome?.status === "completed") renderBufferSchedulePanel();
+    }
+    return outcome;
+  });
 }
 
 async function resumeClipStatusPollingIfNeeded() {
@@ -3382,7 +3266,7 @@ function resumeClipStatusPollingFromDiscover(discovered) {
   }
 
   const episodeDir = String(discovered.episodeDir || "").trim();
-  if (!episodeDir || activeClipEpisodeDir === episodeDir) {
+  if (!episodeDir || jobTracker.isTracking("clipGeneration", episodeDir)) {
     return;
   }
 
@@ -5160,137 +5044,62 @@ socialResetButton.addEventListener("click", async () => {
 });
 
 // The run's AI analysis (transcript check + clip picks) finishes in the background;
-// this poller watches the job and puts its results on screen when they land.
-let activeAiAnalysisPoll = null;
-
-async function pollAiAnalysis(episodeDir) {
+// this tracker watches the job and puts its results on screen when they land.
+function pollAiAnalysis(episodeDir) {
   let lineId = findStatusLineId("AI analysis");
-  if (lineId === null) {
-    lineId = addStatus("🧠 AI analysis running in the background...");
-  }
+  if (lineId === null) lineId = addStatus("🧠 AI analysis running in the background...");
 
-  let missingPolls = 0;
-  for (;;) {
-    await new Promise((resolve) => setTimeout(resolve, 5000));
-
-    try {
-      const data = await fetchEpisodeState(episodeDir);
-      const job = data.exists ? data.jobs?.aiAnalysis : null;
-      if (!job || !job.status) {
-        missingPolls += 1;
-        if (missingPolls >= 3) {
-          setStatusLine(
-            lineId,
-            "ℹ The tracked AI analysis is no longer available; cleared stale tracking.",
-          );
-          return;
-        }
-        continue;
+  return jobTracker.track({
+    episodeDir,
+    jobName: "aiAnalysis",
+    intervalMs: 5000,
+    onEvent(event) {
+      const job = event.job;
+      if (event.type === "connection") {
+        addStatus(event.status === "degraded"
+          ? "⚠ AI status connection is unavailable; retrying with backoff."
+          : "✓ AI status connection restored.");
+        return;
       }
-      missingPolls = 0;
-
-      if (job.status === "running" || job.status === "waiting") {
-        if (!currentEpisodeDir || episodeDir === currentEpisodeDir) {
-          setAiAnalysisProgressUi(true, job);
-        }
-        setStatusLine(
-          lineId,
-          `🧠 AI analysis running in the background... (${
-            job.note ||
-            (job.stage === "social-posts"
-              ? "drafting social posts"
-              : job.stage === "clip-selection"
-                ? "picking clips"
-                : "checking the transcript")
-          })`,
-        );
-        continue;
+      if (event.type === "missing") {
+        setStatusLine(lineId, "ℹ The tracked AI analysis is no longer available; cleared stale tracking.");
+        return;
       }
-
-      if (job.status === "completed") {
-        // The full state rides in the same response: findings and suggestions go
-        // straight on screen, exactly as a discovery restore would place them.
-        // A run whose LLM steps never succeeded is not a success, whatever the job's
-        // terminal status says.
-        const counts = `${job.findings ?? 0} transcript finding(s), ${job.fixesApplied ?? 0} fix(es) applied, ${job.clipCount ?? 0} clip suggestion(s) (${job.clipSource || "heuristic"})${
-          job.socialDrafted === undefined
-            ? ""
-            : job.socialDrafted
-              ? ", social posts drafted"
-              : ", social posts NOT drafted"
-        }`;
-        setStatusLine(
-          lineId,
-          job.reviewError || job.clipWarning || job.socialWarning
-            ? `⚠ AI analysis finished with problems - ${counts}`
-            : `✓ AI analysis complete - ${counts}`,
-        );
-        if (episodeDir !== currentEpisodeDir) {
-          return;
-        }
-        currentTranscriptFindings = (
-          data.transcriptReview?.findings || []
-        ).filter(
-          (finding) =>
-            finding.confidence !== "high" &&
-            !dismissedTranscriptQuotes.has(finding.quote),
-        );
+      if (event.type === "state") {
+        if (!currentEpisodeDir || episodeDir === currentEpisodeDir) setAiAnalysisProgressUi(true, job);
+        setStatusLine(lineId, `🧠 AI analysis running in the background... (${job.note || (job.stage === "social-posts" ? "drafting social posts" : job.stage === "clip-selection" ? "picking clips" : "checking the transcript")})`);
+        return;
+      }
+      if (event.type !== "terminal") return;
+      if (event.status === "completed") {
+        const counts = `${job.findings ?? 0} transcript finding(s), ${job.fixesApplied ?? 0} fix(es) applied, ${job.clipCount ?? 0} clip suggestion(s) (${job.clipSource || "heuristic"})${job.socialDrafted === undefined ? "" : job.socialDrafted ? ", social posts drafted" : ", social posts NOT drafted"}`;
+        setStatusLine(lineId, job.reviewError || job.clipWarning || job.socialWarning ? `⚠ AI analysis finished with problems - ${counts}` : `✓ AI analysis complete - ${counts}`);
+        if (episodeDir !== currentEpisodeDir) return;
+        currentTranscriptFindings = (event.data.transcriptReview?.findings || []).filter((finding) => finding.confidence !== "high" && !dismissedTranscriptQuotes.has(finding.quote));
         renderTranscriptFixSection();
         clipApprovalState = [];
-        renderClipSuggestions(data.clipSuggestions || []);
-        if (job.reviewError) {
-          addStatus(`⚠ Transcript check failed: ${job.reviewError}`);
-        }
-        if (job.clipWarning) {
-          addStatus(`⚠ AI clip selection: ${job.clipWarning}`);
-        }
-        if (job.socialWarning) {
-          addStatus(
-            `⚠ Social post drafting: ${job.socialWarning} - the Social Posts button will retry when clicked`,
-          );
-        }
+        renderClipSuggestions(event.data.clipSuggestions || []);
+        if (job.reviewError) addStatus(`⚠ Transcript check failed: ${job.reviewError}`);
+        if (job.clipWarning) addStatus(`⚠ AI clip selection: ${job.clipWarning}`);
+        if (job.socialWarning) addStatus(`⚠ Social post drafting: ${job.socialWarning} - the Social Posts button will retry when clicked`);
         setSocialDraftsFailed(job.socialDrafted === false);
         refreshActiveSocialTab(episodeDir);
         renderPublishChecklist();
-        if (currentTranscriptFindings.length > 0) {
-          addStatus(
-            `⚠ ${currentTranscriptFindings.length} medium-confidence transcript suggestion(s) - review below`,
-          );
-        }
-        return;
+        if (currentTranscriptFindings.length > 0) addStatus(`⚠ ${currentTranscriptFindings.length} medium-confidence transcript suggestion(s) - review below`);
+      } else {
+        setStatusLine(lineId, `❌ AI analysis ${event.status}: ${job.error || "unknown error"} - Re-run Transcript Check and Suggest More Clips cover the same ground`);
       }
-
-      setStatusLine(
-        lineId,
-        `❌ AI analysis ${job.status}: ${job.error || "unknown error"} - Re-run Transcript Check and Suggest More Clips cover the same ground`,
-      );
-      return;
-    } catch {
-      // keep polling
-    }
-  }
+    },
+  });
 }
 
 function startAiAnalysisPolling(episodeDir, { initialJob = null } = {}) {
   const normalizedEpisodeDir = String(episodeDir || "").trim();
-  if (!normalizedEpisodeDir) {
-    return;
-  }
-  if (activeAiAnalysisPoll?.episodeDir === normalizedEpisodeDir) {
-    return;
-  }
-  if (!currentEpisodeDir || currentEpisodeDir === normalizedEpisodeDir) {
-    setAiAnalysisProgressUi(true, initialJob);
-  }
-  const promise = pollAiAnalysis(normalizedEpisodeDir).finally(() => {
-    if (activeAiAnalysisPoll?.episodeDir === normalizedEpisodeDir) {
-      activeAiAnalysisPoll = null;
-    }
-    if (!currentEpisodeDir || currentEpisodeDir === normalizedEpisodeDir) {
-      setAiAnalysisProgressUi(false);
-    }
+  if (!normalizedEpisodeDir) return;
+  if (!currentEpisodeDir || currentEpisodeDir === normalizedEpisodeDir) setAiAnalysisProgressUi(true, initialJob);
+  return pollAiAnalysis(normalizedEpisodeDir).finally(() => {
+    if (!currentEpisodeDir || currentEpisodeDir === normalizedEpisodeDir) setAiAnalysisProgressUi(false);
   });
-  activeAiAnalysisPoll = { episodeDir: normalizedEpisodeDir, promise };
 }
 
 function resumeAiAnalysisPollingFromDiscover(discovered) {
@@ -5309,51 +5118,18 @@ function startVideoStatusPolling(
   { startMessage = "", initialMp4 = null, onComplete = null } = {},
 ) {
   const normalizedEpisodeDir = String(episodeDir || "").trim();
-  if (!normalizedEpisodeDir) {
-    return Promise.resolve({ status: "pending" });
-  }
+  if (!normalizedEpisodeDir) return Promise.resolve({ status: "pending" });
 
-  if (
-    activeVideoStatusPoll &&
-    activeVideoStatusPoll.episodeDir === normalizedEpisodeDir
-  ) {
-    if (typeof onComplete === "function") {
-      activeVideoStatusPoll.promise.then(onComplete);
-    }
-    return activeVideoStatusPoll.promise;
-  }
-
-  activeVideoEpisodeDir = normalizedEpisodeDir;
-  setVideoRenderUiState(true);
+  persistActiveVideoEpisodeDir(normalizedEpisodeDir);
   if (!currentEpisodeDir || currentEpisodeDir === normalizedEpisodeDir) {
+    setVideoRenderUiState(true);
     setVideoRenderProgressUi(true, initialMp4);
   }
-  if (startMessage) {
-    addStatus(startMessage);
-  }
+  if (startMessage) addStatus(startMessage);
 
-  const pollPromise = pollVideoStatus(normalizedEpisodeDir).finally(() => {
-    if (
-      activeVideoStatusPoll &&
-      activeVideoStatusPoll.episodeDir === normalizedEpisodeDir
-    ) {
-      activeVideoStatusPoll = null;
-    }
-    if (activeVideoEpisodeDir === normalizedEpisodeDir) {
-      activeVideoEpisodeDir = null;
-    }
-  });
-
-  activeVideoStatusPoll = {
-    episodeDir: normalizedEpisodeDir,
-    promise: pollPromise,
-  };
-
-  if (typeof onComplete === "function") {
-    pollPromise.then(onComplete);
-  }
-
-  return pollPromise;
+  const promise = pollVideoStatus(normalizedEpisodeDir);
+  if (typeof onComplete === "function") promise.then(onComplete);
+  return promise;
 }
 
 restartProcessButton.addEventListener("click", async () => {
@@ -5365,7 +5141,7 @@ restartProcessButton.addEventListener("click", async () => {
   }
   // A restart mid-clip-generation would clear the UI while the server keeps rendering,
   // orphaning a run that can no longer be watched or cancelled from here.
-  if (isGeneratingClips || activeClipEpisodeDir) {
+  if (isGeneratingClips || jobTracker.isTracking("clipGeneration")) {
     addStatus(
       "Clip generation is in progress. Cancel it or wait for it to finish before restarting.",
     );
@@ -5611,7 +5387,12 @@ findClipInput.addEventListener("keydown", (event) => {
 });
 
 async function executeClipGenerationRequest(request) {
-  if (!request || isGeneratingClips) {
+  const requestEpisodeDir = String(currentEpisodeDir || "").trim();
+  if (
+    !request ||
+    (isGeneratingClips && clipGenerationRequestEpisodeDir === requestEpisodeDir) ||
+    (requestEpisodeDir && jobTracker.isTracking("clipGeneration", requestEpisodeDir))
+  ) {
     return;
   }
 
@@ -5624,6 +5405,7 @@ async function executeClipGenerationRequest(request) {
   }
 
   isGeneratingClips = true;
+  clipGenerationRequestEpisodeDir = requestEpisodeDir;
   setClipGenerationProgressUi(true, {
     status: isVideoRenderInProgress ? "waiting" : "running",
     total: suggestions.length,
@@ -5659,10 +5441,15 @@ async function executeClipGenerationRequest(request) {
         percent: 0,
       },
     });
+    isGeneratingClips = false;
+    clipGenerationRequestEpisodeDir = null;
     renderPublishChecklist();
   } catch (error) {
     addStatus(`❌ Clip generation failed: ${error.message}`);
     isGeneratingClips = false;
+    if (clipGenerationRequestEpisodeDir === requestEpisodeDir) {
+      clipGenerationRequestEpisodeDir = null;
+    }
     setClipGenerationProgressUi(false);
     renderClipSuggestions(currentClipSuggestions);
   }
@@ -6123,7 +5910,10 @@ uploadYoutubeButton.addEventListener("click", async () => {
 });
 
 cancelClipsButton.addEventListener("click", async () => {
-  if (!activeClipEpisodeDir) {
+  const activeClipEpisodeDir = (currentEpisodeDir && jobTracker.isTracking("clipGeneration", currentEpisodeDir)
+    ? currentEpisodeDir
+    : readPersistedClipEpisodeDir());
+  if (!activeClipEpisodeDir || !jobTracker.isTracking("clipGeneration", activeClipEpisodeDir)) {
     addStatus("No clip generation in progress.");
     return;
   }
@@ -6289,7 +6079,6 @@ approveButton.addEventListener("click", async () => {
     } else {
       clearClipSuggestionReviewPanel();
     }
-    activeVideoEpisodeDir = null;
 
     if (runFailed) {
       // The approve click set the in-progress state up front; without unwinding it
@@ -6351,7 +6140,6 @@ approveButton.addEventListener("click", async () => {
         // section; with no render coming, show the cards now.
         renderClipSuggestions(currentClipSuggestions);
       } else if (result.videoStatus?.started && runEpisodeDir) {
-        activeVideoEpisodeDir = runEpisodeDir;
         setVideoRenderUiState(true);
         startVideoStatusPolling(runEpisodeDir, {
           startMessage: "⏳ MP4 generation in progress... (0%)",
@@ -6379,7 +6167,10 @@ approveButton.addEventListener("click", async () => {
 generateClipVideosButton.addEventListener("click", async () => {
   // Checked before the panel is cleared below - executeClipGenerationRequest's own
   // guard returns silently, which would eat the suggestions with no feedback.
-  if (isGeneratingClips) {
+  if (
+    (isGeneratingClips && clipGenerationRequestEpisodeDir === currentEpisodeDir) ||
+    (currentEpisodeDir && jobTracker.isTracking("clipGeneration", currentEpisodeDir))
+  ) {
     addStatus("Clip generation is already in progress.");
     return;
   }

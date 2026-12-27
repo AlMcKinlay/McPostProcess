@@ -1214,6 +1214,15 @@ function startServer({
       return;
     }
 
+    if (req.method === "GET" && pathname === "/job-tracker.js") {
+      serveStaticFile(
+        res,
+        path.join(publicDir, "job-tracker.js"),
+        "application/javascript; charset=utf-8",
+      );
+      return;
+    }
+
     if (req.method === "GET" && pathname === "/styles.css") {
       serveStaticFile(
         res,
