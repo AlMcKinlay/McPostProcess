@@ -1109,7 +1109,7 @@ function startServer({
           );
         }
 
-        const outputs = await generateClipVideos({
+        await generateClipVideos({
           clipSuggestions,
           imagePath: preferredClipImagePath,
           mp3Path: resolvedMp3Path,
