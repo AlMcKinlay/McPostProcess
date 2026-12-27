@@ -237,6 +237,25 @@ function getDiscoverySnapshot() {
   }
 }
 
+// Generated episodes have their editable transcripts on disk, and the server
+// prefers those files. Don't resend the discovery-time transcript copies with every
+// post-generation action; they make otherwise small requests hundreds of KB larger.
+function getDiscoveryDataForRequest() {
+  const discoveryData = currentDiscoveryData?.discoveryData;
+  if (!discoveryData || !isEpisodeGenerated) {
+    return discoveryData;
+  }
+
+  try {
+    const discovered = JSON.parse(discoveryData);
+    delete discovered.transcriptMdText;
+    delete discovered.transcriptVttText;
+    return JSON.stringify(discovered);
+  } catch {
+    return discoveryData;
+  }
+}
+
 function persistActiveVideoEpisodeDir(episodeDir) {
   try {
     if (!episodeDir) {
@@ -1467,7 +1486,7 @@ function buildClipTrimEditor(suggestion, refreshMeta) {
         }),
         jsonPost("/api/clip-cues", {
           mp3Path,
-          discoveryData: currentDiscoveryData?.discoveryData,
+          discoveryData: getDiscoveryDataForRequest(),
           startSeconds: Math.max(0, suggestion.startSeconds - 15),
           endSeconds: suggestion.endSeconds + 15,
         }),
@@ -1686,7 +1705,7 @@ function buildClipTranscriptEditor(suggestion) {
         },
         body: JSON.stringify({
           mp3Path: buildDiscoverPayload().mp3Path,
-          discoveryData: currentDiscoveryData?.discoveryData,
+          discoveryData: getDiscoveryDataForRequest(),
           startSeconds: suggestion.startSeconds,
           endSeconds: suggestion.endSeconds,
         }),
@@ -1850,7 +1869,7 @@ function renderClipCueEditor(container, suggestion, { cues, editable }) {
         },
         body: JSON.stringify({
           mp3Path: buildDiscoverPayload().mp3Path,
-          discoveryData: currentDiscoveryData?.discoveryData,
+          discoveryData: getDiscoveryDataForRequest(),
           recheck: false,
           transcriptFixes: fixes,
         }),
@@ -2116,7 +2135,7 @@ function renderClipSuggestions(suggestions) {
             },
             body: JSON.stringify({
               mp3Path: buildDiscoverPayload().mp3Path,
-              discoveryData: currentDiscoveryData?.discoveryData,
+              discoveryData: getDiscoveryDataForRequest(),
               clip: {
                 startSeconds: suggestion.startSeconds,
                 endSeconds: suggestion.endSeconds,
@@ -2273,7 +2292,7 @@ function scheduleClipCurationSave() {
         },
         body: JSON.stringify({
           mp3Path: buildDiscoverPayload().mp3Path,
-          discoveryData: currentDiscoveryData?.discoveryData,
+          discoveryData: getDiscoveryDataForRequest(),
           clipSuggestions: currentClipSuggestions,
           clipApprovals: clipApprovalState,
         }),
@@ -2321,7 +2340,7 @@ function scheduleReviewOverridesSave() {
         },
         body: JSON.stringify({
           mp3Path: payload.mp3Path,
-          discoveryData: currentDiscoveryData.discoveryData,
+          discoveryData: getDiscoveryDataForRequest(),
           overrides: {
             episodeTitle: payload.episodeTitle,
             description: payload.description,
@@ -2387,7 +2406,7 @@ function requestTitleSuggestions({
         },
         body: JSON.stringify({
           mp3Path: buildDiscoverPayload().mp3Path,
-          discoveryData: currentDiscoveryData?.discoveryData,
+          discoveryData: getDiscoveryDataForRequest(),
           refresh,
           excludeTitles,
         }),
@@ -3990,7 +4009,7 @@ bufferScheduleButton.addEventListener("click", async () => {
       "/api/schedule-clips",
       {
         mp3Path: buildDiscoverPayload().mp3Path,
-        discoveryData: currentDiscoveryData.discoveryData,
+        discoveryData: getDiscoveryDataForRequest(),
         channelIds,
         clips,
       },
@@ -4869,7 +4888,7 @@ async function renderPublishChecklist() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           mp3Path: buildDiscoverPayload().mp3Path,
-          discoveryData: currentDiscoveryData.discoveryData,
+          discoveryData: getDiscoveryDataForRequest(),
           probe: true,
         }),
       });
@@ -4937,7 +4956,7 @@ let socialTabLoadedFor = "";
 function socialRequestPayload() {
   return {
     mp3Path: buildDiscoverPayload().mp3Path,
-    discoveryData: currentDiscoveryData.discoveryData,
+    discoveryData: getDiscoveryDataForRequest(),
   };
 }
 
@@ -5344,7 +5363,7 @@ restartProcessButton.addEventListener("click", async () => {
         },
         body: JSON.stringify({
           mp3Path: buildDiscoverPayload().mp3Path,
-          discoveryData: currentDiscoveryData.discoveryData,
+          discoveryData: getDiscoveryDataForRequest(),
         }),
       });
       const body = await response.json();
@@ -5409,7 +5428,7 @@ rerenderMp4Button.addEventListener("click", async () => {
       },
       body: JSON.stringify({
         mp3Path,
-        discoveryData: currentDiscoveryData.discoveryData,
+        discoveryData: getDiscoveryDataForRequest(),
       }),
     });
     const body = await response.json();
@@ -5457,7 +5476,7 @@ moreClipSuggestionsButton.addEventListener("click", async () => {
       },
       body: JSON.stringify({
         mp3Path: buildDiscoverPayload().mp3Path,
-        discoveryData: currentDiscoveryData.discoveryData,
+        discoveryData: getDiscoveryDataForRequest(),
         existingClipSuggestions: currentClipSuggestions,
       }),
     });
@@ -5529,7 +5548,7 @@ async function findClipMoment() {
       },
       body: JSON.stringify({
         mp3Path: buildDiscoverPayload().mp3Path,
-        discoveryData: currentDiscoveryData.discoveryData,
+        discoveryData: getDiscoveryDataForRequest(),
         description,
         existingClipSuggestions: currentClipSuggestions,
       }),
@@ -5592,7 +5611,7 @@ async function executeClipGenerationRequest(request) {
       },
       body: JSON.stringify({
         ...request,
-        discoveryData: currentDiscoveryData?.discoveryData,
+        discoveryData: getDiscoveryDataForRequest(),
       }),
     });
 
@@ -5651,7 +5670,7 @@ async function postTranscriptReview({ recheck }) {
       },
       body: JSON.stringify({
         mp3Path: buildDiscoverPayload().mp3Path,
-        discoveryData: currentDiscoveryData.discoveryData,
+        discoveryData: getDiscoveryDataForRequest(),
         recheck,
         transcriptFixes: ticked,
       }),
@@ -5742,7 +5761,7 @@ addToPlaylistButton.addEventListener("click", async () => {
       "/api/upload-youtube",
       {
         mp3Path: buildDiscoverPayload().mp3Path,
-        discoveryData: currentDiscoveryData.discoveryData,
+        discoveryData: getDiscoveryDataForRequest(),
       },
       (message) => addStatus(`• ${message}`),
     );
@@ -5797,7 +5816,7 @@ generateSocialPostsButton.addEventListener("click", async () => {
       },
       body: JSON.stringify({
         mp3Path: buildDiscoverPayload().mp3Path,
-        discoveryData: currentDiscoveryData.discoveryData,
+        discoveryData: getDiscoveryDataForRequest(),
       }),
     });
     const body = await response.json();
@@ -5846,7 +5865,7 @@ socialPostsButton.addEventListener("click", async () => {
       },
       body: JSON.stringify({
         mp3Path: buildDiscoverPayload().mp3Path,
-        discoveryData: currentDiscoveryData.discoveryData,
+        discoveryData: getDiscoveryDataForRequest(),
         posted: true,
       }),
     });
@@ -5931,7 +5950,7 @@ uploadMp3Button.addEventListener("click", async () => {
       "/api/upload-mp3",
       {
         mp3Path: buildDiscoverPayload().mp3Path,
-        discoveryData: currentDiscoveryData.discoveryData,
+        discoveryData: getDiscoveryDataForRequest(),
       },
       (message) => addStatus(`• ${message}`),
     );
@@ -5978,7 +5997,7 @@ publishMp3Button.addEventListener("click", async () => {
       },
       body: JSON.stringify({
         mp3Path: buildDiscoverPayload().mp3Path,
-        discoveryData: currentDiscoveryData.discoveryData,
+        discoveryData: getDiscoveryDataForRequest(),
       }),
     });
     const body = await response.json();
@@ -6015,7 +6034,7 @@ uploadYoutubeButton.addEventListener("click", async () => {
       "/api/upload-youtube",
       {
         mp3Path: buildDiscoverPayload().mp3Path,
-        discoveryData: currentDiscoveryData.discoveryData,
+        discoveryData: getDiscoveryDataForRequest(),
       },
       (message) => addStatus(`• ${message}`),
     );
