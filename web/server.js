@@ -1091,6 +1091,7 @@ function startServer({
       // The renderer reports through onProgress, including mid-render; remembered here
       // so a failure can still say how far the run got.
       let lastProgress = { current: 0, percent: 0 };
+      const outputs = [];
 
       try {
         if (shouldWaitForVideo) {
@@ -1118,6 +1119,21 @@ function startServer({
           episodeDateString,
           transcriptVttText,
           signal: abortController.signal,
+          onOutput: async (output) => {
+            outputs.push(output);
+            await episodeState.patchJob(
+              episodeDir,
+              "clipGeneration",
+              buildClipGenerationState({
+                status: "running",
+                total,
+                current: outputs.length,
+                percent: lastProgress.percent,
+                outputs,
+                waitingForVideo: false,
+              }),
+            );
+          },
           onProgress: (progress) => {
             lastProgress = progress;
             episodeState
@@ -1129,7 +1145,7 @@ function startServer({
                   total: progress.total,
                   current: progress.current,
                   percent: progress.percent,
-                  outputs: [],
+                  outputs,
                   waitingForVideo: false,
                 }),
               )
@@ -1161,7 +1177,7 @@ function startServer({
               total,
               current: lastProgress.current,
               percent: lastProgress.percent,
-              outputs: [],
+              outputs,
               waitingForVideo: false,
             }),
           )

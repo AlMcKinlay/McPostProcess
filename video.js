@@ -728,6 +728,7 @@ async function generateClipVideos({
   startIndex = 0,
   signal,
   onProgress = () => {},
+  onOutput = () => {},
 }) {
   if (!Array.isArray(clipSuggestions) || clipSuggestions.length === 0) {
     return [];
@@ -832,7 +833,7 @@ async function generateClipVideos({
       }
       manifest[identity] = { hash: renderHash, fileName };
       writeJson(manifestPath, manifest);
-      outputs.push({
+      const output = {
         title: clipSuggestion?.title || clipSuggestion?.summary || fileName,
         summary: clipSuggestion?.summary || clipSuggestion?.title || fileName,
         caption: clipSuggestion?.caption || "",
@@ -841,7 +842,9 @@ async function generateClipVideos({
         startSeconds,
         endSeconds: clipSuggestion?.endSeconds,
         reused: true,
-      });
+      };
+      outputs.push(output);
+      await onOutput(output);
       completedDurationSeconds += durationSeconds;
       reportProgress(index + 1, 0);
       continue;
@@ -907,7 +910,7 @@ async function generateClipVideos({
       clipSuggestion?.summary ||
       clipSuggestion?.title ||
       `Clip ${absoluteIndex + 1}`;
-    outputs.push({
+    const output = {
       title: clipSuggestion?.title || summary,
       summary,
       caption: clipSuggestion?.caption || "",
@@ -916,7 +919,9 @@ async function generateClipVideos({
       startSeconds,
       endSeconds: clipSuggestion?.endSeconds,
       reused: false,
-    });
+    };
+    outputs.push(output);
+    await onOutput(output);
 
     completedDurationSeconds += durationSeconds;
     reportProgress(index + 1, 0);
