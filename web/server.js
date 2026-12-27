@@ -3067,6 +3067,12 @@ function startServer({
           }
         }
         const existingState = await episodeState.readState(episodeDir);
+        const scheduledByFile = new Map(
+          (existingState?.clipSchedule || []).map((entry) => [
+            entry.fileName,
+            entry,
+          ]),
+        );
         const outputsByFile = new Map(
           (existingState?.jobs?.clipGeneration?.outputs || []).map((output) => [
             path.basename(String(output.outputPath || "")),
@@ -3086,66 +3092,24 @@ function startServer({
           if (!caption) {
             throw new Error(`Clip ${fileName} has an empty caption`);
           }
+          const previous = scheduledByFile.get(fileName);
+          const resumingPartial = previous?.status === "partial";
           return {
             fileName,
             filePath,
-            caption,
+            caption: resumingPartial ? previous.caption : caption,
             title:
               outputsByFile.get(fileName)?.title ||
               fileName.replace(/\.mp4$/i, ""),
-            dueAt: ukEveningToUtcIso(String(clip.date || "").trim()),
+            dueAt: resumingPartial
+              ? previous.dueAt
+              : ukEveningToUtcIso(String(clip.date || "").trim()),
+            previous: resumingPartial ? previous : null,
           };
         });
 
         const scheduled = [];
-        for (const plan of plans) {
-          const sizeMb = (
-            fs.statSync(plan.filePath).size /
-            (1024 * 1024)
-          ).toFixed(1);
-          const key = `clips/${path.basename(episodeDir)}/${plan.fileName}`;
-          stream.progress(
-            `Uploading ${plan.fileName} (${sizeMb} MB) to ${spaces.bucket}/${key}...`,
-          );
-          const uploaded = await uploadFileToSpaces({
-            filePath: plan.filePath,
-            key,
-            ...spaces,
-            contentType: "video/mp4",
-            acl: "public-read",
-          });
-
-          const posts = [];
-          for (const channelId of channelIds) {
-            const channel = channelsById.get(channelId);
-            const post = await createBufferVideoPost({
-              ...buffer,
-              channelId,
-              service: channel.service,
-              title: plan.title,
-              text: plan.caption,
-              dueAt: plan.dueAt,
-              videoUrl: uploaded.url,
-            });
-            posts.push({
-              channelId,
-              service: channel.service,
-              postId: post.id,
-            });
-          }
-
-          const entry = {
-            fileName: plan.fileName,
-            caption: plan.caption,
-            videoUrl: uploaded.url,
-            dueAt: plan.dueAt,
-            posts,
-            scheduledAt: new Date().toISOString(),
-          };
-          scheduled.push(entry);
-          // Recorded clip by clip, so a failure partway still leaves an accurate
-          // record of every post now sitting on Buffer and every video URL on
-          // Spaces (the user wants those for cleaning up later).
+        const persistScheduleEntry = async (entry) => {
           await episodeState.updateState(episodeDir, (current) =>
             current
               ? {
@@ -3159,6 +3123,78 @@ function startServer({
                 }
               : null,
           );
+        };
+        for (const plan of plans) {
+          const sizeMb = (
+            fs.statSync(plan.filePath).size /
+            (1024 * 1024)
+          ).toFixed(1);
+          const key = `clips/${path.basename(episodeDir)}/${plan.fileName}`;
+          stream.progress(
+            `Uploading ${plan.fileName} (${sizeMb} MB) to ${spaces.bucket}/${key}...`,
+          );
+          let videoUrl = plan.previous?.videoUrl || null;
+          let posts = Array.isArray(plan.previous?.posts)
+            ? [...plan.previous.posts]
+            : [];
+          const partialEntry = {
+            fileName: plan.fileName,
+            caption: plan.caption,
+            videoUrl,
+            dueAt: plan.dueAt,
+            posts,
+            status: "partial",
+            scheduledAt: plan.previous?.scheduledAt || new Date().toISOString(),
+          };
+          await persistScheduleEntry(partialEntry);
+
+          if (!videoUrl) {
+            const uploaded = await uploadFileToSpaces({
+              filePath: plan.filePath,
+              key,
+              ...spaces,
+              contentType: "video/mp4",
+              acl: "public-read",
+            });
+            videoUrl = uploaded.url;
+            partialEntry.videoUrl = videoUrl;
+            await persistScheduleEntry(partialEntry);
+          }
+
+          for (const channelId of channelIds) {
+            if (posts.some((post) => post.channelId === channelId)) {
+              continue;
+            }
+            const channel = channelsById.get(channelId);
+            const post = await createBufferVideoPost({
+              ...buffer,
+              channelId,
+              service: channel.service,
+              title: plan.title,
+              text: plan.caption,
+              dueAt: plan.dueAt,
+              videoUrl,
+            });
+            posts.push({
+              channelId,
+              service: channel.service,
+              postId: post.id,
+            });
+            partialEntry.posts = posts;
+            await persistScheduleEntry(partialEntry);
+          }
+
+          const entry = {
+            fileName: plan.fileName,
+            caption: plan.caption,
+            videoUrl,
+            dueAt: plan.dueAt,
+            posts,
+            status: "completed",
+            scheduledAt: partialEntry.scheduledAt,
+          };
+          scheduled.push(entry);
+          await persistScheduleEntry(entry);
           stream.progress(
             `✓ ${plan.fileName} scheduled on ${posts.length} channel(s)`,
           );

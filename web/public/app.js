@@ -3660,7 +3660,7 @@ function updateClipsTabSummary({ outputs = [], schedule = [] } = {}) {
   );
   const scheduledClips = outputs
     .map((output) => scheduledByFile.get(clipOutputFileName(output)))
-    .filter(Boolean);
+    .filter((entry) => entry && entry.status !== "partial");
   const scheduledCount = scheduledClips.length;
   if (scheduledCount > 0) {
     const lastDue = scheduledClips
@@ -3730,7 +3730,13 @@ async function renderBufferSchedulePanel() {
   }
   const scheduledFileNames = new Set(schedule.map((entry) => entry.fileName));
   const hasUnscheduledOutputs = outputs.some(
-    (output) => !scheduledFileNames.has(clipOutputFileName(output)),
+    (output) => {
+      const entry = schedule.find(
+        (scheduled) => scheduled.fileName === clipOutputFileName(output),
+      );
+      return !scheduledFileNames.has(clipOutputFileName(output)) ||
+        entry?.status === "partial";
+    },
   );
   if (clipDetails) {
     clipDetails.open = false;
@@ -3938,8 +3944,13 @@ async function renderBufferSchedulePanel() {
 
     if (existing) {
       const note = document.createElement("div");
-      note.style.cssText = "color: #4ade80; margin: 4px 0";
-      note.textContent = `✓ Scheduled for ${formatScheduledDue(existing.dueAt)} - ticking it again creates new posts (the old ones stay on Buffer)`;
+      if (existing.status === "partial") {
+        note.style.cssText = "color: #fbbf24; margin: 4px 0";
+        note.textContent = `⚠ Partially scheduled for ${formatScheduledDue(existing.dueAt)} - tick to resume on channels not yet booked`;
+      } else {
+        note.style.cssText = "color: #4ade80; margin: 4px 0";
+        note.textContent = `✓ Scheduled for ${formatScheduledDue(existing.dueAt)} - ticking it again creates new posts (the old ones stay on Buffer)`;
+      }
       row.appendChild(note);
     }
 
