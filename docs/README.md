@@ -6,7 +6,7 @@
 | --- | --- |
 | To run or configure the app | [Application README](../README.md) |
 | To understand the migration and what it changed | [Migration record](migration.md) |
-| To understand the Notion prep work and its decisions | [Pre-record and Notion plan](../PRE-RECORD-NOTION-PLAN.md) |
+| To understand the Notion prep work and its decisions | [Pre-record and Notion effort spec](../.scratch/pre-record-notion/spec.md) |
 | To work with repo instructions, terminology, or issue files | [Agent guidance](agents/README.md) |
 
 ## Open work

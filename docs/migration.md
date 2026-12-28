@@ -30,6 +30,13 @@ If a release or repository cutover is planned later, run the relevant checks wit
 disposable checkout. Do not use the user's working podcast checkout for tests that
 can change files or branches.
 
+## Deferred design options
+
+- **Keychain storage:** Not implemented. API credentials remain in the profile's
+  local companion settings file with user-only file permissions, as documented in
+  the application README. Revisit Keychain storage only if the app's credential
+  handling requirements change.
+
 ---
 
 # Post-processing app repository extraction

@@ -1,5 +1,13 @@
 # Domain Docs
 
+## Keeping project documentation current
+
+- Update `docs/README.md` whenever a documentation file is added, moved, or removed.
+- Put actionable follow-up work in `.scratch/<effort>/spec.md` and one issue file
+  per ticket. Keep overview docs focused on current behavior and link to tickets
+  instead of duplicating their acceptance criteria.
+- Mark historical plans clearly and point to the current status or active tickets.
+
 How the engineering skills should consume this repo's domain documentation when exploring the codebase.
 
 ## Before exploring, read these

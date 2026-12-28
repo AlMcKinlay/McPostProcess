@@ -171,7 +171,7 @@ profile and its settings under Electron's per-user Application Support directory
 THS checkout path is selected on first launch and can be repaired if the checkout moves.
 
 The pre-recording and Notion integration work is tracked in
-[PRE-RECORD-NOTION-PLAN.md](PRE-RECORD-NOTION-PLAN.md).
+[pre-record and Notion effort spec](.scratch/pre-record-notion/spec.md).
 
 | Key                  | Default                       | What it does                                                                                                                                                              |
 | -------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
