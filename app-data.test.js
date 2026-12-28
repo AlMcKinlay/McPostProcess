@@ -35,8 +35,22 @@ assert.equal(fs.existsSync(path.join(repoRoot, "data", "youtube-oauth.json")), t
 assert.equal(fs.statSync(path.join(appDataRoot, "youtube-oauth.json")).mode & 0o077, 0);
 assert.deepEqual(migrateAppData(repoRoot, appDataRoot), { migrated: [], conflicts: [] }, "second migration is a no-op");
 
+// After a clean migration, editing the legacy copy or profile copy does not
+// re-trigger conflicts on subsequent launches.
 fs.writeFileSync(path.join(repoRoot, "data", "todoist-projects.json"), '{"version":1,"episodes":{"new":true}}');
-const conflict = migrateAppData(repoRoot, appDataRoot);
-assert.equal(conflict.conflicts.some((item) => item.name === "todoist-projects.json"), true);
+assert.deepEqual(migrateAppData(repoRoot, appDataRoot), { migrated: [], conflicts: [] });
 
+// On a fresh profile with no completion marker, differing legacy and profile
+// copies still report a conflict and leave the marker unwritten.
+const conflictRoot = path.join(tempRoot, "conflict-support");
+fs.mkdirSync(conflictRoot, { recursive: true });
+fs.writeFileSync(
+  path.join(conflictRoot, "todoist-projects.json"),
+  '{"version":1,"episodes":{"profile":true}}',
+);
+const conflict = migrateAppData(repoRoot, conflictRoot);
+assert.equal(conflict.conflicts.some((item) => item.name === "todoist-projects.json"), true);
+assert.equal(fs.existsSync(path.join(conflictRoot, ".migration-complete.json")), false);
+
+fs.rmSync(tempRoot, { recursive: true, force: true });
 console.log("app data migration tests passed");

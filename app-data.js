@@ -2,7 +2,13 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { chapterImageOverridesPath, readJson, writeJson } = require("./utils");
 
+const MIGRATION_MARKER_FILE = ".migration-complete.json";
+
 function migrateAppData(repoRoot, appDataRoot) {
+  const markerPath = path.join(appDataRoot, MIGRATION_MARKER_FILE);
+  if (fs.existsSync(markerPath)) {
+    return { migrated: [], conflicts: [] };
+  }
   const legacyManualImageDir = path.join(repoRoot, ".cache", "postprocess", "manual-images");
   const manualImageDir = path.join(appDataRoot, "manual-images");
   const legacyOverridesPath = chapterImageOverridesPath(repoRoot);
@@ -67,6 +73,12 @@ function migrateAppData(repoRoot, appDataRoot) {
       }
     }
     if (changed) writeJson(overridesPath, overrides);
+  }
+  if (conflicts.length === 0) {
+    writeJson(markerPath, {
+      version: 1,
+      completedAt: new Date().toISOString(),
+    });
   }
   return { migrated, conflicts };
 }
