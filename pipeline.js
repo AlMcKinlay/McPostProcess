@@ -648,12 +648,9 @@ async function discoverEpisodeData(inputOptions = {}) {
       .map((chapter) => ({ title: chapter.title, url: null }));
     shownotesLinkSeeds = [...hiddenLinks];
   } else {
-    const steamCachePath = path.join(
-      repoRoot,
-      ".cache",
-      "postprocess",
-      "steam-links.json",
-    );
+    const cacheRoot =
+      inputOptions.cacheRoot || path.join(repoRoot, ".cache", "postprocess");
+    const steamCachePath = path.join(cacheRoot, "steam-links.json");
     let announcedSteamLookup = false;
     const steamStats = {
       cached: 0,
@@ -851,6 +848,7 @@ function isDailyExhaustion(message) {
 
 function startBackgroundAiAnalysis({
   repoRoot,
+  cacheRoot,
   episodeDir,
   llm,
   chapters,
@@ -903,6 +901,7 @@ function startBackgroundAiAnalysis({
   };
 
   setImmediate(async () => {
+    const aiCacheRoot = cacheRoot || path.join(repoRoot, ".cache", "postprocess");
     try {
       const mdPath = path.join(episodeDir, "transcript.md");
       const vttPath = path.join(episodeDir, "transcript.vtt");
@@ -911,12 +910,7 @@ function startBackgroundAiAnalysis({
       try {
         review = await withQuotaRetries("Transcript check", () =>
           reviewTranscriptCached({
-            cacheDir: path.join(
-              repoRoot,
-              ".cache",
-              "postprocess",
-              "transcript-review",
-            ),
+            cacheDir: path.join(aiCacheRoot, "transcript-review"),
             transcriptMdText: fs.readFileSync(mdPath, "utf8"),
             transcriptVttText: fs.readFileSync(vttPath, "utf8"),
             chapters,
@@ -996,12 +990,7 @@ function startBackgroundAiAnalysis({
         try {
           const llmClips = await withQuotaRetries("Clip suggestions", () =>
             suggestClipsLlmCached({
-              cacheDir: path.join(
-                repoRoot,
-                ".cache",
-                "postprocess",
-                "clip-suggestions",
-              ),
+              cacheDir: path.join(aiCacheRoot, "clip-suggestions"),
               transcriptMdText: fs.readFileSync(mdPath, "utf8"),
               transcriptVttText: fs.readFileSync(vttPath, "utf8"),
               llm,
@@ -1048,12 +1037,7 @@ function startBackgroundAiAnalysis({
         try {
           const social = await withQuotaRetries("Social posts", () =>
             generateSocialPostsCached({
-              cacheDir: path.join(
-                repoRoot,
-                ".cache",
-                "postprocess",
-                "social-posts",
-              ),
+              cacheDir: path.join(aiCacheRoot, "social-posts"),
               episode: buildSocialEpisode({
                 repoRoot,
                 episodeDir,
@@ -1457,6 +1441,7 @@ async function runPipeline(inputOptions = {}) {
     });
     startBackgroundAiAnalysis({
       repoRoot,
+      cacheRoot: inputOptions.cacheRoot,
       episodeDir,
       llm,
       chapters: chaptersWithImages,

@@ -1829,12 +1829,7 @@ function startServer({
           clipSuggestions: state?.clipSuggestions,
           mainTopic: discovered.mainTopic,
         });
-        const cacheDir = path.join(
-          repoRoot,
-          ".cache",
-          "postprocess",
-          "social-posts",
-        );
+        const cacheDir = path.join(cacheRoot, "social-posts");
         const llm = resolveLlm(loadPostprocessConfig(repoRoot));
 
         // Hand edits (from the Social tab) are the final word: they are served
@@ -2340,12 +2335,7 @@ function startServer({
           ? payload.existingClipSuggestions
           : [];
         const found = await findClipLlmCached({
-          cacheDir: path.join(
-            repoRoot,
-            ".cache",
-            "postprocess",
-            "clip-suggestions",
-          ),
+          cacheDir: path.join(cacheRoot, "clip-suggestions"),
           transcriptMdText: mdText,
           transcriptVttText: vttText,
           description,
@@ -2420,12 +2410,7 @@ function startServer({
           existing.length > 0 &&
           existing.every((suggestion) => suggestion?.source !== "llm");
         const llmClips = await suggestClipsLlmCached({
-          cacheDir: path.join(
-            repoRoot,
-            ".cache",
-            "postprocess",
-            "clip-suggestions",
-          ),
+          cacheDir: path.join(cacheRoot, "clip-suggestions"),
           transcriptMdText: mdText,
           transcriptVttText: vttText,
           llm,
@@ -3951,12 +3936,7 @@ function startServer({
           : discovered.transcriptMdText;
 
         const result = await suggestTitlesLlmCached({
-          cacheDir: path.join(
-            repoRoot,
-            ".cache",
-            "postprocess",
-            "title-suggestions",
-          ),
+          cacheDir: path.join(cacheRoot, "title-suggestions"),
           transcriptMdText: mdText,
           llm,
           refresh: Boolean(payload.refresh),
@@ -4023,12 +4003,7 @@ function startServer({
           : discovered.transcriptVttText;
 
         const expanded = await expandClipLlmCached({
-          cacheDir: path.join(
-            repoRoot,
-            ".cache",
-            "postprocess",
-            "clip-suggestions",
-          ),
+          cacheDir: path.join(cacheRoot, "clip-suggestions"),
           transcriptVttText: vttText,
           clip: {
             startSeconds,
@@ -4110,12 +4085,7 @@ function startServer({
             return;
           }
           review = await reviewTranscriptCached({
-            cacheDir: path.join(
-              repoRoot,
-              ".cache",
-              "postprocess",
-              "transcript-review",
-            ),
+            cacheDir: path.join(cacheRoot, "transcript-review"),
             transcriptMdText: mdText,
             transcriptVttText: vttText,
             chapters: discovered.chapters,
@@ -4313,12 +4283,7 @@ function startServer({
               chapters: discovered.chapters,
               mp3Path,
               outputPath: videoPath,
-              workDir: path.join(
-                repoRoot,
-                ".cache",
-                "postprocess",
-                `rerender-${Date.now()}`,
-              ),
+              workDir: path.join(cacheRoot, `rerender-${Date.now()}`),
               onProgress: (progress) => {
                 episodeState
                   .patchJob(episodeDir, "mp4Render", {
