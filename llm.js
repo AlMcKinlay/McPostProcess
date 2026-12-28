@@ -316,7 +316,7 @@ if (require.main === module) {
   const path = require("node:path");
   const { loadPostprocessConfig } = require("./config");
 
-  const repoRoot = path.resolve(__dirname, "..", "..");
+  const repoRoot = path.resolve(__dirname);
   const llm = resolveLlm(loadPostprocessConfig(repoRoot));
   if (!llm) {
     console.error(

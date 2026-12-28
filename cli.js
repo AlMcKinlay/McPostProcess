@@ -227,7 +227,7 @@ function prepareLaunch({ repoRoot, args = { _: [] } }) {
 }
 
 async function main() {
-  const repoRoot = path.resolve(__dirname, "..", "..");
+  const repoRoot = path.resolve(__dirname);
   const args = parseArgs(process.argv.slice(2));
   const command = args._[0];
 

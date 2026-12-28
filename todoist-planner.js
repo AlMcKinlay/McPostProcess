@@ -107,8 +107,14 @@ function loadTodoistTemplate(repoRoot) {
   return validateTodoistTemplate(readJson(templatePath));
 }
 
-function readTodoistProjectStore(repoRoot) {
-  const storePath = path.join(repoRoot, TODOIST_PROJECTS_PATH);
+function todoistProjectStorePath(repoRoot, appDataRoot = null) {
+  return appDataRoot
+    ? path.join(appDataRoot, "todoist-projects.json")
+    : path.join(repoRoot, TODOIST_PROJECTS_PATH);
+}
+
+function readTodoistProjectStore(repoRoot, appDataRoot = null) {
+  const storePath = todoistProjectStorePath(repoRoot, appDataRoot);
   if (!fs.existsSync(storePath)) {
     return { version: 1, episodes: {} };
   }
@@ -125,12 +131,12 @@ function readTodoistProjectStore(repoRoot) {
   return store;
 }
 
-function saveTodoistProjectStore(repoRoot, store) {
-  writeJson(path.join(repoRoot, TODOIST_PROJECTS_PATH), store);
+function saveTodoistProjectStore(repoRoot, store, appDataRoot = null) {
+  writeJson(todoistProjectStorePath(repoRoot, appDataRoot), store);
 }
 
-function getTodoistProject(repoRoot, code) {
-  return readTodoistProjectStore(repoRoot).episodes[code] || null;
+function getTodoistProject(repoRoot, code, appDataRoot = null) {
+  return readTodoistProjectStore(repoRoot, appDataRoot).episodes[code] || null;
 }
 
 function validateCalendarDate(value, label) {
@@ -273,6 +279,7 @@ function requireRemoteId(resource, label) {
 
 async function createEpisodeTodoistProject({
   repoRoot,
+  appDataRoot = null,
   episode,
   timezone,
   parentProjectId,
@@ -283,7 +290,7 @@ async function createEpisodeTodoistProject({
   const template = loadTodoistTemplate(repoRoot);
 
   return withStoreLock(async () => {
-    const store = readTodoistProjectStore(repoRoot);
+    const store = readTodoistProjectStore(repoRoot, appDataRoot);
     if (store.episodes[episode.code]) {
       throw new Error(
         `A Todoist project is already recorded for ${episode.code}; reset its dates or remove it first`,
@@ -305,14 +312,14 @@ async function createEpisodeTodoistProject({
     store.episodes[episode.code] = entry;
 
     try {
-      saveTodoistProjectStore(repoRoot, store);
+      saveTodoistProjectStore(repoRoot, store, appDataRoot);
       for (const section of template.sections) {
         const remoteSection = await client.createSection(projectId, section.name);
         entry.sections[section.id] = requireRemoteId(
           remoteSection,
           `section "${section.name}"`,
         );
-        saveTodoistProjectStore(repoRoot, store);
+        saveTodoistProjectStore(repoRoot, store, appDataRoot);
       }
 
       for (const task of template.tasks) {
@@ -339,23 +346,23 @@ async function createEpisodeTodoistProject({
           );
         }
         entry.tasks[task.id] = requireRemoteId(remoteTask, `task "${task.content}"`);
-        saveTodoistProjectStore(repoRoot, store);
+        saveTodoistProjectStore(repoRoot, store, appDataRoot);
       }
 
       entry.status = "ready";
       entry.recordDate = dates.recordDate;
       entry.releaseDate = dates.releaseDate;
-      saveTodoistProjectStore(repoRoot, store);
+      saveTodoistProjectStore(repoRoot, store, appDataRoot);
       return entry;
     } catch (error) {
       try {
         await client.deleteProject(projectId);
         delete store.episodes[episode.code];
-        saveTodoistProjectStore(repoRoot, store);
+        saveTodoistProjectStore(repoRoot, store, appDataRoot);
       } catch (cleanupError) {
         entry.status = "partial";
         entry.error = error.message;
-        saveTodoistProjectStore(repoRoot, store);
+        saveTodoistProjectStore(repoRoot, store, appDataRoot);
         throw new Error(
           `${error.message}; Todoist project ${projectId} could not be rolled back: ${cleanupError.message}`,
           { cause: error },
@@ -368,6 +375,7 @@ async function createEpisodeTodoistProject({
 
 async function resetEpisodeTodoistDates({
   repoRoot,
+  appDataRoot = null,
   episode,
   timezone,
   client,
@@ -377,7 +385,7 @@ async function resetEpisodeTodoistDates({
   const template = loadTodoistTemplate(repoRoot);
 
   return withStoreLock(async () => {
-    const store = readTodoistProjectStore(repoRoot);
+    const store = readTodoistProjectStore(repoRoot, appDataRoot);
     const entry = store.episodes[episode.code];
     if (!entry || entry.status !== "ready") {
       throw new Error(`No complete Todoist project is recorded for ${episode.code}`);
@@ -414,14 +422,14 @@ async function resetEpisodeTodoistDates({
     entry.recordDate = dates.recordDate;
     entry.releaseDate = dates.releaseDate;
     entry.lastDatesResetAt = new Date().toISOString();
-    saveTodoistProjectStore(repoRoot, store);
+    saveTodoistProjectStore(repoRoot, store, appDataRoot);
     return { updated, skipped, projectName: entry.projectName };
   });
 }
 
-async function deleteEpisodeTodoistProject({ repoRoot, code, client }) {
+async function deleteEpisodeTodoistProject({ repoRoot, appDataRoot = null, code, client }) {
   return withStoreLock(async () => {
-    const store = readTodoistProjectStore(repoRoot);
+    const store = readTodoistProjectStore(repoRoot, appDataRoot);
     const entry = store.episodes[code];
     if (!entry) {
       throw new Error(`No Todoist project is recorded for ${code}`);
@@ -434,7 +442,7 @@ async function deleteEpisodeTodoistProject({ repoRoot, code, client }) {
       }
     }
     delete store.episodes[code];
-    saveTodoistProjectStore(repoRoot, store);
+    saveTodoistProjectStore(repoRoot, store, appDataRoot);
     return { projectName: entry.projectName };
   });
 }

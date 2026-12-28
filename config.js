@@ -138,12 +138,21 @@ function assertValidLlm(llm) {
 }
 
 function loadPostprocessConfig(repoRoot, configPath) {
-  const fullPath = configPath || path.join(repoRoot, CONFIG_FILE_NAME);
+  const fullPath =
+    configPath ||
+    process.env.POSTPROCESS_CONFIG_PATH ||
+    path.join(repoRoot, CONFIG_FILE_NAME);
   const fileConfig = fileExists(fullPath) ? readJson(fullPath) : {};
 
   // The main config is committed to a public repo, so secrets like the LLM API key live
   // in a gitignored local file that overlays it.
-  const localPath = path.join(path.dirname(fullPath), LOCAL_CONFIG_FILE_NAME);
+  const configuredLocalPath = fullPath.endsWith(".local.json")
+    ? fullPath
+    : fullPath.replace(/\.json$/, ".local.json");
+  const legacyLocalPath = path.join(path.dirname(fullPath), LOCAL_CONFIG_FILE_NAME);
+  const localPath = fileExists(configuredLocalPath)
+    ? configuredLocalPath
+    : legacyLocalPath;
   const localConfig = fileExists(localPath) ? readJson(localPath) : {};
 
   // A configured list REPLACES the defaults - the defaults only apply when the key is

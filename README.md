@@ -11,13 +11,15 @@
 ## Running It
 
 ```bash
-npm run postprocess
+npm start
 ```
 
-It finds the next episode's assets under the configured Episodes folder, starts the web
-UI on `http://localhost:4173`, and opens the browser prefilled with discovery already
-running. Discovery only writes scratch files under `.cache/postprocess/`; nothing else
-is touched until you press **Approve**.
+The THS desktop app asks you to select the THS Git checkout on first launch. It stores a
+named THS podcast profile in the app's per-user data directory, starts the bundled app
+runtime, and opens the UI. Select an episode to check out its episode branch in the THS
+checkout. Podcast settings live in the profile config; the app repository does not need
+to be cloned into THS. Discovery does not write episode output until you press
+**Approve**.
 
 | Flag                           | Effect                                                                                                                                                        |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -70,7 +72,7 @@ episode title, burned-in subtitles and a progress bar.
   and a missing Record date is derived as four days before release. Reset Task
   Dates recalculates due dates without changing task completion, and Remove
   Todoist Project is confirmation-gated. Todoist project and task IDs are stored
-  locally in the gitignored `data/todoist-projects.json`, not in Notion.
+  locally in the THS profile's per-user app data, not in Notion.
   The browser renders its cached Notion list immediately and refreshes it in the
   background; when there is no cache, the preselected current episode is shown while
   Notion loads. An episode's publish date is inferred from its slot in the weekly
@@ -163,8 +165,10 @@ on the site:
 
 ## Configuration
 
-Podcast settings are supplied by a named app profile; `postprocess.config.example.json` is a template for those settings; every key is optional, with
-defaults in `config.js`.
+Podcast settings are supplied by the named profile selected by the desktop app.
+`postprocess.config.example.json` is the THS profile template. The app stores the active
+profile and its settings under Electron's per-user Application Support directory. The
+THS checkout path is selected on first launch and can be repaired if the checkout moves.
 
 The pre-recording and Notion integration work is tracked in
 [PRE-RECORD-NOTION-PLAN.md](PRE-RECORD-NOTION-PLAN.md).
@@ -190,8 +194,9 @@ The pre-recording and Notion integration work is tracked in
 | `todoist.apiKey`     | unset                         | Todoist API token for episode projects. **Local config only.** `TODOIST_API_TOKEN` in the environment works as a fallback.                                                   |
 | `todoist.parentProjectId` | `6CrfwXmjv5WhFGrw` | Parent Todoist project for newly created episode projects. Set to `null` to create them at the top level.                                                           |
 
-Secrets go in `postprocess.config.local.json` (gitignored — the main config is committed
-to a public repo). It is deep-merged over the main config:
+Secrets are kept in the profile's local-only companion settings file in Application
+Support, with user-only file permissions. They are never written into the THS checkout
+or this public repository. The settings file is deep-merged over the profile template:
 
 ```json
 {
@@ -204,8 +209,8 @@ to a public repo). It is deep-merged over the main config:
 }
 ```
 
-`GEMINI_API_KEY` in the environment works as a fallback; with no key set, the AI
-features simply don't run. Verify a fresh key with `node scripts/postprocess/llm.js`.
+Existing environment variable fallbacks remain supported for compatibility. With no
+LLM key set, the AI features simply don't run.
 
 ### YouTube Setup
 
@@ -221,19 +226,18 @@ OAuth client of type **Desktop app**. Put both halves in the local config:
 ```
 
 The first **Upload to YouTube** click opens a Google sign-in; after authorizing, the
-refresh token lands in `data/youtube-oauth.json` (gitignored) and later uploads are one
-click. `youtube.titleTemplate` (default `{mainTopic} Review`) also understands `{title}`
+refresh token lands in the profile's per-user app data and later uploads are one-click.
+`youtube.titleTemplate` (default `{mainTopic} Review`) also understands `{title}`
 and `{code}`. The grant covers uploading and playlist management; a token saved before
 playlist management was requested still uploads, and the playlist step opens a fresh
 authorization tab instead.
 
-Persistent per-chapter image overrides live in `data/chapter-image-overrides.json`, with
-the images in `.cache/postprocess/manual-images/`. Everything else under
-`.cache/postprocess/` is scratch, pruned automatically; deleting it by hand is safe
-apart from `manual-images/`.
+Persistent per-chapter image overrides and manually selected images live in the profile's
+per-user app data. Generated scratch data and the server lock live in that profile's
+cache directory. Episode outputs and `postprocess-state.json` remain in the selected
+podcast checkout.
 
-The Todoist task template is the editable data file
-`scripts/postprocess/todoist-template.json`. Task names, sections, priorities,
+The Todoist task template is the editable data file `todoist-template.json`. Task names, sections, priorities,
 subtask relationships, and relative due-date rules can be changed there without
 changing application code. Omit a task's `priority` to use Todoist's default
 no-priority level; explicit priorities must be integers from 1 to 4.
@@ -241,7 +245,7 @@ no-priority level; explicit priorities must be integers from 1 to 4.
 ## Tests
 
 ```bash
-npm run test:postprocess
+npm test
 ```
 
 Plain `node --test` files alongside the code they cover. They need `ffmpeg` on PATH and

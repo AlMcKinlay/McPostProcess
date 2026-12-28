@@ -939,26 +939,80 @@ function startServer({
   onPortConflict,
   lockPath,
   repoRoot: configuredRepoRoot,
+  appDataRoot: configuredAppDataRoot = null,
   listNotionEpisodesImpl = listNotionEpisodes,
   createTodoistClientImpl = createTodoistClient,
 } = {}) {
   const publicDir = path.join(__dirname, "public");
   const repoRoot = path.resolve(
-    configuredRepoRoot || path.resolve(__dirname, "..", "..", ".."),
+    configuredRepoRoot || path.resolve(__dirname, ".."),
   );
-  const manualImageDir = path.join(
-    repoRoot,
-    ".cache",
-    "postprocess",
-    "manual-images",
-  );
-  const chapterOverridesPath = chapterImageOverridesPath(repoRoot);
+  const appDataRoot = configuredAppDataRoot
+    ? path.resolve(configuredAppDataRoot)
+    : null;
+  const legacyManualImageDir = path.join(repoRoot, ".cache", "postprocess", "manual-images");
+  const legacyChapterOverridesPath = chapterImageOverridesPath(repoRoot);
+  const legacyYoutubeTokenPath = path.join(repoRoot, "data", "youtube-oauth.json");
+  const legacyTodoistPath = path.join(repoRoot, "data", "todoist-projects.json");
+  const cacheRoot = appDataRoot
+    ? path.join(appDataRoot, "cache")
+    : path.join(repoRoot, ".cache", "postprocess");
+  const manualImageDir = appDataRoot
+    ? path.join(appDataRoot, "manual-images")
+    : legacyManualImageDir;
+  const chapterOverridesPath = appDataRoot
+    ? path.join(appDataRoot, "chapter-image-overrides.json")
+    : legacyChapterOverridesPath;
   // Gitignored but persistent (unlike the prunable cache): the YouTube refresh token
   // from the one-time browser authorization.
-  const youtubeTokenPath = path.join(repoRoot, "data", "youtube-oauth.json");
+  const youtubeTokenPath = appDataRoot
+    ? path.join(appDataRoot, "youtube-oauth.json")
+    : legacyYoutubeTokenPath;
+  if (appDataRoot) {
+    fs.mkdirSync(appDataRoot, { recursive: true });
+    const migratedLocalData = [];
+    for (const [legacyPath, appPath] of [
+      [legacyYoutubeTokenPath, youtubeTokenPath],
+      [legacyChapterOverridesPath, chapterOverridesPath],
+      [legacyTodoistPath, path.join(appDataRoot, "todoist-projects.json")],
+    ]) {
+      if (fs.existsSync(legacyPath) && !fs.existsSync(appPath)) {
+        fs.copyFileSync(legacyPath, appPath, fs.constants.COPYFILE_EXCL);
+        fs.chmodSync(appPath, 0o600);
+        migratedLocalData.push(path.basename(appPath));
+      }
+    }
+    if (fs.existsSync(legacyManualImageDir)) {
+      const hadManualImageDir = fs.existsSync(manualImageDir);
+      fs.cpSync(legacyManualImageDir, manualImageDir, {
+        recursive: true,
+        force: false,
+        errorOnExist: false,
+      });
+      if (!hadManualImageDir) migratedLocalData.push("manual-images");
+    }
+    if (fs.existsSync(chapterOverridesPath)) {
+      const overrides = readJson(chapterOverridesPath, {});
+      const legacyManualPrefix = path.relative(repoRoot, legacyManualImageDir)
+        .split(path.sep)
+        .join("/");
+      let changed = false;
+      for (const [key, value] of Object.entries(overrides)) {
+        if (typeof value === "string" && value.startsWith(`${legacyManualPrefix}/`)) {
+          const suffix = value.slice(legacyManualPrefix.length + 1);
+          overrides[key] = path.join(manualImageDir, suffix);
+          changed = true;
+        }
+      }
+      if (changed) writeJson(chapterOverridesPath, overrides);
+    }
+    if (migratedLocalData.length) {
+      console.log(`Migrated local app data to profile storage: ${migratedLocalData.join(", ")}. Original files were retained.`);
+    }
+  }
 
   const serverLockPath =
-    lockPath || path.join(repoRoot, ".cache", "postprocess", "server.lock");
+    lockPath || path.join(appDataRoot || path.join(repoRoot, ".cache", "postprocess"), "server.lock");
   if (!acquireServerLock(serverLockPath)) {
     // The Electron app treats this like the port conflict it would have hit a moment
     // later: a dialog saying another instance is running, then quit.
@@ -1375,6 +1429,9 @@ function startServer({
         }
 
         const discovered = await discoverEpisodeData({
+          repoRoot,
+          cacheRoot,
+          chapterOverridesPath,
           mp3Path: payload.mp3Path,
           transcriptMdPath: payload.transcriptMdPath,
           transcriptVttPath: payload.transcriptVttPath,
@@ -2608,7 +2665,7 @@ function startServer({
           return;
         }
         const config = loadPostprocessConfig(repoRoot);
-        const project = getTodoistProject(repoRoot, code);
+        const project = getTodoistProject(repoRoot, code, appDataRoot);
         sendJson(res, 200, {
           success: true,
           configured: Boolean(resolveTodoist(config)),
@@ -2677,6 +2734,7 @@ function startServer({
         if (pathname === "/api/prep/todoist/delete") {
           const result = await deleteEpisodeTodoistProject({
             repoRoot,
+            appDataRoot,
             code,
             client,
           });
@@ -2706,6 +2764,7 @@ function startServer({
         if (pathname === "/api/prep/todoist/create") {
           const project = await createEpisodeTodoistProject({
             repoRoot,
+            appDataRoot,
             episode,
             timezone: config.timezone,
             parentProjectId: config.todoist.parentProjectId,
@@ -2724,6 +2783,7 @@ function startServer({
 
         const result = await resetEpisodeTodoistDates({
           repoRoot,
+          appDataRoot,
           episode,
           timezone: config.timezone,
           client,
@@ -2772,7 +2832,7 @@ function startServer({
         const sourceByCode = new Map(
           sources.map((source) => [source.code, source]),
         );
-        const todoistProjects = readTodoistProjectStore(repoRoot).episodes;
+        const todoistProjects = readTodoistProjectStore(repoRoot, appDataRoot).episodes;
         const now = Date.now();
         const today = getCalendarDateInTimezone(new Date(now), config.timezone);
         const candidates = usingNotion
@@ -4171,6 +4231,9 @@ function startServer({
         }
 
         let runOptions = {
+          repoRoot,
+          cacheRoot,
+          chapterOverridesPath,
           mp3Path: payload.mp3Path,
           transcriptMdPath: payload.transcriptMdPath,
           transcriptVttPath: payload.transcriptVttPath,

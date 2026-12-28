@@ -8,7 +8,7 @@
     "start": "cd app && npm start",
     "package": "cd app && npm run dist",
     "test": "node --test \"*.test.js\" \"web/*.test.js\" \"web/public/*.test.js\"",
-    "postprocess": "node cli.js",
+    "postprocess": "npm start",
     "test:postprocess": "npm test",
     "package-app": "cd app && npm install && npm run package"
   },

@@ -8,9 +8,19 @@ on:
     branches: [main]
     paths:
       - "app/**"
+      - "*.js"
+      - "web/**"
+      - "postprocess.config.example.json"
+      - "package.json"
+      - "postprocess-app.yml"
   pull_request:
     paths:
       - "app/**"
+      - "*.js"
+      - "web/**"
+      - "postprocess.config.example.json"
+      - "package.json"
+      - "postprocess-app.yml"
 
 jobs:
   build:

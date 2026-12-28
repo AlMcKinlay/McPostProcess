@@ -542,7 +542,7 @@ function validateInputs(inputs) {
 
 // Discovery phase - parse chapters, resolve images, but don't write files
 async function discoverEpisodeData(inputOptions = {}) {
-  const repoRoot = inputOptions.repoRoot || path.resolve(__dirname, "..", "..");
+  const repoRoot = inputOptions.repoRoot || path.resolve(__dirname);
   const config = loadPostprocessConfig(repoRoot, inputOptions.configPath);
 
   const onProgress = inputOptions.onProgress || (() => {});
@@ -726,7 +726,7 @@ async function discoverEpisodeData(inputOptions = {}) {
 
   onProgress("Extracting cover art...");
 
-  const workRoot = path.join(repoRoot, ".cache", "postprocess");
+  const workRoot = inputOptions.cacheRoot || path.join(repoRoot, ".cache", "postprocess");
   const workDir = path.join(workRoot, `${episodeMeta.guid}-${Date.now()}`);
   ensureDir(workDir);
   pruneStaleWorkDirs(workRoot, workDir);
@@ -742,7 +742,10 @@ async function discoverEpisodeData(inputOptions = {}) {
 
   onProgress("Resolving chapter images...");
 
-  const persistentOverrides = readJson(chapterImageOverridesPath(repoRoot), {});
+  const persistentOverrides = readJson(
+    inputOptions.chapterOverridesPath || chapterImageOverridesPath(repoRoot),
+    {},
+  );
 
   const chaptersWithImages = await resolveChapterImages(chapters, {
     cacheDir: path.join(workRoot, "image-cache"),
@@ -1099,7 +1102,7 @@ function startBackgroundAiAnalysis({
 }
 
 async function runPipeline(inputOptions = {}) {
-  const repoRoot = inputOptions.repoRoot || path.resolve(__dirname, "..", "..");
+  const repoRoot = inputOptions.repoRoot || path.resolve(__dirname);
   const config = loadPostprocessConfig(repoRoot, inputOptions.configPath);
 
   const onProgress = inputOptions.onProgress || (() => {});
