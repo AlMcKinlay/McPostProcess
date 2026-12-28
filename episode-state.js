@@ -41,9 +41,63 @@ const TERMINAL_JOB_STATUSES = new Set([
 // a process that no longer exists (the lockfile guarantees a single live server), so
 // it can be marked interrupted deterministically - no freshness heuristics.
 const serverRunId = crypto.randomUUID();
+const stateRoots = new Map();
+
+function canonicalOrResolve(targetPath) {
+  const resolved = path.resolve(targetPath);
+  try {
+    return fs.realpathSync(resolved);
+  } catch {
+    let ancestor = resolved;
+    while (!fs.existsSync(ancestor)) {
+      const parent = path.dirname(ancestor);
+      if (parent === ancestor) {
+        return resolved;
+      }
+      ancestor = parent;
+    }
+    return path.join(
+      fs.realpathSync(ancestor),
+      path.relative(ancestor, resolved),
+    );
+  }
+}
+
+// When appDataRoot is configured, episode state lives beside profile data instead
+// of inside the podcast checkout. Longest prefix wins so nested roots behave cleanly.
+function registerStateRoot(outputRoot, stateRoot) {
+  const key = canonicalOrResolve(outputRoot);
+  if (!stateRoot) {
+    stateRoots.delete(key);
+    return;
+  }
+  stateRoots.set(key, path.resolve(stateRoot));
+}
+
+function resolveStateDir(episodeDir) {
+  const resolved = canonicalOrResolve(episodeDir);
+  let matchedRoot = null;
+  let matchedStateRoot = null;
+  for (const [outputRoot, stateRoot] of stateRoots.entries()) {
+    const relative = path.relative(outputRoot, resolved);
+    const isInside =
+      relative === "" ||
+      (relative !== ".." &&
+        !relative.startsWith(`..${path.sep}`) &&
+        !path.isAbsolute(relative));
+    if (isInside && (!matchedRoot || outputRoot.length > matchedRoot.length)) {
+      matchedRoot = outputRoot;
+      matchedStateRoot = stateRoot;
+    }
+  }
+  if (!matchedStateRoot) {
+    return episodeDir;
+  }
+  return path.join(matchedStateRoot, path.relative(matchedRoot, resolved));
+}
 
 function statePath(episodeDir) {
-  return path.join(episodeDir, STATE_FILE_NAME);
+  return path.join(resolveStateDir(episodeDir), STATE_FILE_NAME);
 }
 
 // Per-episode promise chain: read-modify-write cycles never interleave, so a job
@@ -235,9 +289,10 @@ function hasActiveJobsFor(episodeDir) {
 // episode title; the episode code is the stable identity. When the title-derived
 // directory has no state, a sibling carrying the same code prefix is the episode.
 function findStateDirByCode(seasonDir, codePrefix) {
+  const searchDir = resolveStateDir(seasonDir);
   let entries;
   try {
-    entries = fs.readdirSync(seasonDir, { withFileTypes: true });
+    entries = fs.readdirSync(searchDir, { withFileTypes: true });
   } catch {
     return null;
   }
@@ -245,7 +300,7 @@ function findStateDirByCode(seasonDir, codePrefix) {
     if (
       entry.isDirectory() &&
       entry.name.startsWith(codePrefix) &&
-      fs.existsSync(path.join(seasonDir, entry.name, STATE_FILE_NAME))
+      fs.existsSync(path.join(searchDir, entry.name, STATE_FILE_NAME))
     ) {
       return path.join(seasonDir, entry.name);
     }
@@ -274,6 +329,7 @@ function resetEpisodeState(episodeDir) {
 module.exports = {
   STATE_FILE_NAME,
   findStateDirByCode,
+  registerStateRoot,
   statePath,
   readState,
   updateState,

@@ -174,6 +174,46 @@ async function main() {
 
   fs.rmSync(dir, { recursive: true, force: true });
   fs.rmSync(counterDir, { recursive: true, force: true });
+
+  // External state root: state persists under appDataRoot/episode-state/<relative>
+  // while callers keep passing episodeDir paths under outputRoot.
+  const outputRoot = tempEpisodeDir();
+  const stateRoot = tempEpisodeDir();
+  const seasonOutputDir = path.join(outputRoot, "year3", "winter");
+  const mappedEpisodeDir = path.join(seasonOutputDir, "12-26-goty-2026");
+  const emptySiblingDir = path.join(seasonOutputDir, "12-26-empty");
+  fs.mkdirSync(emptySiblingDir, { recursive: true });
+  fs.mkdirSync(mappedEpisodeDir, { recursive: true });
+  episodeState.registerStateRoot(outputRoot, stateRoot);
+  try {
+    const expectedStatePath = path.join(
+      stateRoot,
+      "year3",
+      "winter",
+      "12-26-goty-2026",
+      episodeState.STATE_FILE_NAME,
+    );
+    assert.equal(episodeState.statePath(mappedEpisodeDir), expectedStatePath);
+    await episodeState.updateState(mappedEpisodeDir, () => ({
+      phase: "generating",
+      jobs: {},
+    }));
+    assert.ok(fs.existsSync(expectedStatePath));
+    assert.ok(
+      !fs.existsSync(path.join(mappedEpisodeDir, episodeState.STATE_FILE_NAME)),
+    );
+    assert.equal(
+      episodeState.findStateDirByCode(seasonOutputDir, "12-26-"),
+      mappedEpisodeDir,
+    );
+    await episodeState.resetEpisodeState(mappedEpisodeDir);
+    assert.ok(!fs.existsSync(expectedStatePath));
+  } finally {
+    episodeState.registerStateRoot(outputRoot, null);
+    fs.rmSync(outputRoot, { recursive: true, force: true });
+    fs.rmSync(stateRoot, { recursive: true, force: true });
+  }
+
   console.log("episode-state test passed");
 }
 

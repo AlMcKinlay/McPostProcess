@@ -45,12 +45,17 @@ function makeEpisodeFolder(root, code, name, files = []) {
   }
 }
 
-async function requestEpisodeList({ repoRoot, listNotionEpisodesImpl }) {
+async function requestEpisodeList({
+  repoRoot,
+  appDataRoot = null,
+  listNotionEpisodesImpl,
+}) {
   const lockPath = path.join(repoRoot, "test-server.lock");
   const server = startServer({
     port: 0,
     lockPath,
     repoRoot,
+    appDataRoot,
     listNotionEpisodesImpl,
   });
   try {
@@ -269,9 +274,65 @@ async function main() {
   assert.match(missingRootResponse.body.warning, /Episodes root was not found/);
   assert.ok(missingRootResponse.body.warning.includes(missingEpisodesRoot));
 
+  const profileRepo = createTestRepo();
+  const profileAppDataRoot = fs.mkdtempSync(
+    path.join(os.tmpdir(), "ths-episode-list-appdata-"),
+  );
+  makeEpisodeFolder(profileRepo.episodesRoot, "12-26", "GOTY 2026", [
+    "ths-12-26.mp3",
+    "GOTY 2026.md",
+    "GOTY 2026.vtt",
+  ]);
+  const emptyDupDir = path.join(
+    profileRepo.repoRoot,
+    "content",
+    "episode",
+    "year3",
+    "winter",
+    "12-26-goty-2026",
+  );
+  const liveDupDir = path.join(
+    profileRepo.repoRoot,
+    "content",
+    "episode",
+    "year3",
+    "winter",
+    "12-26-game-of-the-year-2026",
+  );
+  fs.mkdirSync(emptyDupDir, { recursive: true });
+  fs.mkdirSync(liveDupDir, { recursive: true });
+  const externalStateDir = path.join(
+    profileAppDataRoot,
+    "episode-state",
+    "year3",
+    "winter",
+    "12-26-game-of-the-year-2026",
+  );
+  fs.mkdirSync(externalStateDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(externalStateDir, "postprocess-state.json"),
+    JSON.stringify({ version: 1, phase: "generated", jobs: {} }),
+  );
+  const profileResponse = await requestEpisodeList({
+    repoRoot: profileRepo.repoRoot,
+    appDataRoot: profileAppDataRoot,
+    listNotionEpisodesImpl: async () => [
+      notionEpisode({
+        code: "12-26",
+        subject: "GOTY 2026",
+        releaseDate: shiftDate(today, 2),
+      }),
+    ],
+  });
+  assert.equal(profileResponse.status, 200);
+  assert.equal(profileResponse.body.episodes[0].outputDir, liveDupDir);
+  assert.equal(profileResponse.body.episodes[0].status.label, "Generated");
+
   fs.rmSync(repoRoot, { recursive: true, force: true });
   fs.rmSync(offlineRepo.repoRoot, { recursive: true, force: true });
   fs.rmSync(missingRootRepo.repoRoot, { recursive: true, force: true });
+  fs.rmSync(profileRepo.repoRoot, { recursive: true, force: true });
+  fs.rmSync(profileAppDataRoot, { recursive: true, force: true });
   console.log("episode list tests passed");
 }
 

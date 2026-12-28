@@ -636,7 +636,7 @@ function deriveEpisodeOutputPaths({ repoRoot, discovered, mp3Path }) {
   // this title's directory holds no state but a sibling with the same code does, the
   // sibling is the episode - state, transcripts and all - until an Approve under the
   // new title migrates it.
-  if (!fs.existsSync(path.join(episodeDir, episodeState.STATE_FILE_NAME))) {
+  if (!fs.existsSync(episodeState.statePath(episodeDir))) {
     episodeDir =
       episodeState.findStateDirByCode(path.dirname(episodeDir), codePrefix) ||
       episodeDir;
@@ -967,6 +967,10 @@ function startServer({
     : path.join(repoRoot, "data", "youtube-oauth.json");
   const migrationConflicts = new Set();
   if (appDataRoot) {
+    episodeState.registerStateRoot(
+      path.join(repoRoot, loadPostprocessConfig(repoRoot).outputRoot),
+      path.join(appDataRoot, "episode-state"),
+    );
     const migration = migrateAppData(repoRoot, appDataRoot);
     if (migration.migrated.length) {
       console.log(`Migrated local app data to profile storage: ${migration.migrated.join(", ")}. Original files were retained.`);
