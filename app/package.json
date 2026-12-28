@@ -22,6 +22,7 @@
     },
     "files": [
       "main.js",
+      "brand.json",
       "build/**"
     ],
     "extraResources": [
@@ -32,7 +33,8 @@
           "*.js",
           "web/**",
           "todoist-template.json",
-          "postprocess.config.example.json"
+          "postprocess.config.example.json",
+          "app/brand.json"
         ]
       }
     ],

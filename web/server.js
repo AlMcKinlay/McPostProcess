@@ -86,6 +86,7 @@ const {
 const { parseVttCues } = require("../vtt");
 const { generateClipVideos, generateVideoFromChapters } = require("../video");
 const { loadPostprocessConfig } = require("../config");
+const { migrateAppData } = require("../app-data");
 const {
   TodoistApiError,
   TodoistTransportError,
@@ -950,62 +951,22 @@ function startServer({
   const appDataRoot = configuredAppDataRoot
     ? path.resolve(configuredAppDataRoot)
     : null;
-  const legacyManualImageDir = path.join(repoRoot, ".cache", "postprocess", "manual-images");
-  const legacyChapterOverridesPath = chapterImageOverridesPath(repoRoot);
-  const legacyYoutubeTokenPath = path.join(repoRoot, "data", "youtube-oauth.json");
-  const legacyTodoistPath = path.join(repoRoot, "data", "todoist-projects.json");
   const cacheRoot = appDataRoot
     ? path.join(appDataRoot, "cache")
     : path.join(repoRoot, ".cache", "postprocess");
   const manualImageDir = appDataRoot
     ? path.join(appDataRoot, "manual-images")
-    : legacyManualImageDir;
+    : path.join(repoRoot, ".cache", "postprocess", "manual-images");
   const chapterOverridesPath = appDataRoot
     ? path.join(appDataRoot, "chapter-image-overrides.json")
-    : legacyChapterOverridesPath;
+    : chapterImageOverridesPath(repoRoot);
   // Gitignored but persistent (unlike the prunable cache): the YouTube refresh token
   // from the one-time browser authorization.
   const youtubeTokenPath = appDataRoot
     ? path.join(appDataRoot, "youtube-oauth.json")
-    : legacyYoutubeTokenPath;
+    : path.join(repoRoot, "data", "youtube-oauth.json");
   if (appDataRoot) {
-    fs.mkdirSync(appDataRoot, { recursive: true });
-    const migratedLocalData = [];
-    for (const [legacyPath, appPath] of [
-      [legacyYoutubeTokenPath, youtubeTokenPath],
-      [legacyChapterOverridesPath, chapterOverridesPath],
-      [legacyTodoistPath, path.join(appDataRoot, "todoist-projects.json")],
-    ]) {
-      if (fs.existsSync(legacyPath) && !fs.existsSync(appPath)) {
-        fs.copyFileSync(legacyPath, appPath, fs.constants.COPYFILE_EXCL);
-        fs.chmodSync(appPath, 0o600);
-        migratedLocalData.push(path.basename(appPath));
-      }
-    }
-    if (fs.existsSync(legacyManualImageDir)) {
-      const hadManualImageDir = fs.existsSync(manualImageDir);
-      fs.cpSync(legacyManualImageDir, manualImageDir, {
-        recursive: true,
-        force: false,
-        errorOnExist: false,
-      });
-      if (!hadManualImageDir) migratedLocalData.push("manual-images");
-    }
-    if (fs.existsSync(chapterOverridesPath)) {
-      const overrides = readJson(chapterOverridesPath, {});
-      const legacyManualPrefix = path.relative(repoRoot, legacyManualImageDir)
-        .split(path.sep)
-        .join("/");
-      let changed = false;
-      for (const [key, value] of Object.entries(overrides)) {
-        if (typeof value === "string" && value.startsWith(`${legacyManualPrefix}/`)) {
-          const suffix = value.slice(legacyManualPrefix.length + 1);
-          overrides[key] = path.join(manualImageDir, suffix);
-          changed = true;
-        }
-      }
-      if (changed) writeJson(chapterOverridesPath, overrides);
-    }
+    const migratedLocalData = migrateAppData(repoRoot, appDataRoot);
     if (migratedLocalData.length) {
       console.log(`Migrated local app data to profile storage: ${migratedLocalData.join(", ")}. Original files were retained.`);
     }

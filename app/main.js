@@ -66,7 +66,12 @@ function profilePaths() {
   };
 }
 
-async function selectOrLoadProfile(runtimeRoot, getActiveProfile, savePodcastProfile) {
+async function selectOrLoadProfile(
+  runtimeRoot,
+  getActiveProfile,
+  savePodcastProfile,
+  brand,
+) {
   const { profilesFile, profilesDir } = profilePaths();
   let profile;
   try {
@@ -90,7 +95,8 @@ async function selectOrLoadProfile(runtimeRoot, getActiveProfile, savePodcastPro
     });
     if (selected.canceled || selected.filePaths.length !== 1) return null;
 
-    const configPath = path.join(profilesDir, "ths.json");
+    const profileId = brand.defaultProfileId;
+    const configPath = path.join(profilesDir, `${profileId}.json`);
     const exampleConfig = path.join(runtimeRoot, "postprocess.config.example.json");
     const initialSettings = fs.existsSync(exampleConfig)
       ? JSON.parse(fs.readFileSync(exampleConfig, "utf8"))
@@ -100,16 +106,16 @@ async function selectOrLoadProfile(runtimeRoot, getActiveProfile, savePodcastPro
       mode: 0o600,
     });
     const savedProfile = savePodcastProfile(profilesFile, {
-      id: "ths",
-      name: "THS",
+      id: profileId,
+      name: brand.defaultProfileName,
       repoPath: selected.filePaths[0],
       settings: { configPath },
     });
     const previousProfile = JSON.parse(fs.readFileSync(profilesFile, "utf8"))
-      .profiles.find((entry) => entry.id === "ths");
+      .profiles.find((entry) => entry.id === profileId);
     profile = { ...savedProfile, settings: previousProfile.settings };
     const legacySecretsPath = path.join(savedProfile.repoRoot, "postprocess.config.local.json");
-    const profileSecretsPath = path.join(profilesDir, "ths.local.json");
+    const profileSecretsPath = path.join(profilesDir, `${profileId}.local.json`);
     if (fs.existsSync(legacySecretsPath) && !fs.existsSync(profileSecretsPath)) {
       fs.copyFileSync(legacySecretsPath, profileSecretsPath, fs.constants.COPYFILE_EXCL);
       fs.chmodSync(profileSecretsPath, 0o600);
@@ -182,6 +188,7 @@ function createWindow(url, server) {
 app.whenReady().then(async () => {
   let runtimeRoot;
   let repoRoot;
+  let profile;
   let launch;
   let buildUiLaunchUrl;
   let startServer;
@@ -190,10 +197,14 @@ app.whenReady().then(async () => {
     const { getActiveProfile, savePodcastProfile } = require(
       path.join(runtimeRoot, "profiles.js"),
     );
-    const profile = await selectOrLoadProfile(
+    const brand = JSON.parse(
+      fs.readFileSync(path.join(runtimeRoot, "app", "brand.json"), "utf8"),
+    );
+    profile = await selectOrLoadProfile(
       runtimeRoot,
       getActiveProfile,
       savePodcastProfile,
+      brand,
     );
     if (!profile) {
       app.quit();
@@ -224,7 +235,7 @@ app.whenReady().then(async () => {
   const server = startServer({
     port: PORT,
     repoRoot,
-    appDataRoot: path.join(app.getPath("userData"), "podcasts", "ths"),
+    appDataRoot: path.join(app.getPath("userData"), "podcasts", profile.id),
     onPortConflict: () => {
       dialog.showErrorBox(
         "THS Post-Process",
