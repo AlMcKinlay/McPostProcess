@@ -1,7 +1,20 @@
 # Documentation guide
 
-- [Application README](../README.md): setup, configuration, and user-facing behavior.
-- [Migration record](migration.md): migration rationale, completed status, and operational checks outside migration scope.
-- [Pre-record and Notion plan](../PRE-RECORD-NOTION-PLAN.md): confirmed decisions and completed work; open write integrations are tickets.
-- [Agent guidance](agents/README.md): domain docs, local issue conventions, triage labels, and wayfinding rules.
-- [Local Notion tickets](../.scratch/pre-record-notion/spec.md): goals and acceptance criteria for the three open integrations.
+## Start here
+
+| If you need… | Read… |
+| --- | --- |
+| To run or configure the app | [Application README](../README.md) |
+| To understand the migration and what it changed | [Migration record](migration.md) |
+| To understand the Notion prep work and its decisions | [Pre-record and Notion plan](../PRE-RECORD-NOTION-PLAN.md) |
+| To work with repo instructions, terminology, or issue files | [Agent guidance](agents/README.md) |
+
+## Open work
+
+Tickets live under `.scratch/`, grouped by effort:
+
+- **Notion write integrations:** [effort spec](../.scratch/pre-record-notion/spec.md), with three tickets for Drive sharing, shownotes, and the Planning Board.
+- **Migration operations:** [effort spec](../.scratch/migration-validation/spec.md), with four tickets for profile recovery, branch/output validation, clean-user release validation, and the legacy THS audit.
+
+The app migration itself is documented as complete. Migration tickets cover release and
+repository operations that were kept outside application implementation scope.

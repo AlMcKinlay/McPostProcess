@@ -21,12 +21,10 @@ The extraction plan also lists release and deployment checks. These are operatio
 activities rather than application features, so they are not prerequisites for
 considering the original application migration complete:
 
-- Validate first-run setup and recovery using a disposable podcast checkout.
-- Confirm the installed release launches against the intended THS checkout and
-  keeps episode branches, state, and generated files there.
-- Confirm install, update, and rollback instructions on a clean macOS user setup.
-- Confirm the legacy THS checkout has no remaining post-processing-owned files or
-  references before treating the repository ownership cutover as complete.
+- [Validate profile setup and recovery](../.scratch/migration-validation/issues/01-profile-setup-and-recovery.md)
+- [Validate episode branch checkout and output boundaries](../.scratch/migration-validation/issues/02-episode-branch-and-output-validation.md)
+- [Validate clean-user install, update, and rollback](../.scratch/migration-validation/issues/03-clean-user-install-update-rollback.md)
+- [Audit the legacy THS checkout for remaining app-owned files](../.scratch/migration-validation/issues/04-legacy-ths-cleanup-audit.md)
 
 If a release or repository cutover is planned later, run the relevant checks with a
 disposable checkout. Do not use the user's working podcast checkout for tests that
