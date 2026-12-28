@@ -13,23 +13,45 @@ function migrateAppData(repoRoot, appDataRoot) {
     [path.join(repoRoot, "data", "todoist-projects.json"), path.join(appDataRoot, "todoist-projects.json")],
   ];
   const migrated = [];
+  const conflicts = [];
   fs.mkdirSync(appDataRoot, { recursive: true });
   for (const [source, destination] of files) {
-    if (fs.existsSync(source) && !fs.existsSync(destination)) {
-      fs.copyFileSync(source, destination, fs.constants.COPYFILE_EXCL);
-      fs.chmodSync(destination, 0o600);
-      migrated.push(path.basename(destination));
+    if (fs.existsSync(source)) {
+      if (!fs.existsSync(destination)) {
+        fs.copyFileSync(source, destination, fs.constants.COPYFILE_EXCL);
+        fs.chmodSync(destination, 0o600);
+        migrated.push(path.basename(destination));
+      } else if (path.basename(destination) === "chapter-image-overrides.json") {
+        const oldPrefix = path.relative(repoRoot, legacyManualImageDir).split(path.sep).join("/");
+        const sourceOverrides = readJson(source, {});
+        const destinationOverrides = readJson(destination, {});
+        for (const [key, value] of Object.entries(sourceOverrides)) {
+          if (typeof value === "string" && value.startsWith(`${oldPrefix}/`)) {
+            sourceOverrides[key] = path.join(manualImageDir, value.slice(oldPrefix.length + 1));
+          }
+        }
+        if (JSON.stringify(sourceOverrides) !== JSON.stringify(destinationOverrides)) {
+          conflicts.push({ name: path.basename(destination), source, destination });
+        }
+      } else if (!fs.readFileSync(source).equals(fs.readFileSync(destination))) {
+        conflicts.push({ name: path.basename(destination), source, destination });
+      }
     }
   }
 
   if (fs.existsSync(legacyManualImageDir)) {
-    const destinationExisted = fs.existsSync(manualImageDir);
-    fs.cpSync(legacyManualImageDir, manualImageDir, {
-      recursive: true,
-      force: false,
-      errorOnExist: false,
-    });
-    if (!destinationExisted) migrated.push("manual-images");
+    fs.mkdirSync(manualImageDir, { recursive: true });
+    for (const entry of fs.readdirSync(legacyManualImageDir, { withFileTypes: true })) {
+      const source = path.join(legacyManualImageDir, entry.name);
+      const destination = path.join(manualImageDir, entry.name);
+      if (!fs.existsSync(destination)) {
+        fs.cpSync(source, destination, { recursive: true, force: false });
+        migrated.push(`manual-images/${entry.name}`);
+      } else if (entry.isFile() && fs.statSync(destination).isFile() &&
+          !fs.readFileSync(source).equals(fs.readFileSync(destination))) {
+        conflicts.push({ name: `manual-images/${entry.name}`, source, destination });
+      }
+    }
   }
 
   if (fs.existsSync(overridesPath)) {
@@ -46,7 +68,7 @@ function migrateAppData(repoRoot, appDataRoot) {
     }
     if (changed) writeJson(overridesPath, overrides);
   }
-  return migrated;
+  return { migrated, conflicts };
 }
 
 module.exports = { migrateAppData };

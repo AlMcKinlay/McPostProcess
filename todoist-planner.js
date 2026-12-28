@@ -3,7 +3,7 @@ const path = require("node:path");
 const { readJson, writeJson } = require("./utils");
 const { TodoistApiError } = require("./todoist");
 
-const TODOIST_TEMPLATE_PATH = "scripts/postprocess/todoist-template.json";
+const TODOIST_TEMPLATE_PATH = "todoist-template.json";
 const TODOIST_PROJECTS_PATH = "data/todoist-projects.json";
 
 const episodeQueues = new Map();
@@ -103,7 +103,7 @@ function validateTodoistTemplate(template) {
 }
 
 function loadTodoistTemplate(repoRoot) {
-  const templatePath = path.join(repoRoot, TODOIST_TEMPLATE_PATH);
+  const templatePath = path.join(__dirname, TODOIST_TEMPLATE_PATH);
   return validateTodoistTemplate(readJson(templatePath));
 }
 

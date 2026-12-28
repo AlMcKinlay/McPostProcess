@@ -29,6 +29,7 @@ const overridden = loadPostprocessConfig(
 );
 assert.equal(overridden.outputRoot, "somewhere/else");
 assert.equal(overridden.releaseTimeLocal, "07:30");
+assert.throws(() => loadPostprocessConfig(rootWith({ outputRoot: "../outside" })), /inside the podcast checkout/);
 
 // A configured list replaces the defaults - removing a word actually removes it. The
 // defaults only apply when the key is absent.

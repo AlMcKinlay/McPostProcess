@@ -1137,19 +1137,10 @@ async function runPipeline(inputOptions = {}) {
   );
 
   const podcastPath = `ths/year${seasonInfo.year}/${seasonInfo.folder}/ths-${episodeMeta.seasonCode}-${episodeMeta.episodeCode}.mp3`;
-  let videoPath;
-  if (inputOptions.episodeFolderPath) {
-    videoPath = path.join(
-      inputOptions.episodeFolderPath,
-      `ths-${episodeMeta.seasonCode}-${episodeMeta.episodeCode}.mp4`,
-    );
-  } else {
-    const episodeFolderFromMp3 = path.dirname(inputOptions.mp3Path);
-    videoPath = path.join(
-      episodeFolderFromMp3,
-      `ths-${episodeMeta.seasonCode}-${episodeMeta.episodeCode}.mp4`,
-    );
-  }
+  const videoPath = path.join(
+    episodeDir,
+    `ths-${episodeMeta.seasonCode}-${episodeMeta.episodeCode}.mp4`,
+  );
 
   // Medium-confidence fixes the user applied after an earlier run exist only in the
   // episode's previous state; a re-run regenerates the transcripts from source, so

@@ -642,7 +642,7 @@ function deriveEpisodeOutputPaths({ repoRoot, discovered, mp3Path }) {
       episodeDir;
   }
   const videoPath = path.join(
-    path.dirname(mp3Path),
+    episodeDir,
     `ths-${String(discovered.episodeMeta.seasonCode)}-${String(discovered.episodeMeta.episodeCode)}.mp4`,
   );
 
@@ -965,10 +965,15 @@ function startServer({
   const youtubeTokenPath = appDataRoot
     ? path.join(appDataRoot, "youtube-oauth.json")
     : path.join(repoRoot, "data", "youtube-oauth.json");
+  const migrationConflicts = new Set();
   if (appDataRoot) {
-    const migratedLocalData = migrateAppData(repoRoot, appDataRoot);
-    if (migratedLocalData.length) {
-      console.log(`Migrated local app data to profile storage: ${migratedLocalData.join(", ")}. Original files were retained.`);
+    const migration = migrateAppData(repoRoot, appDataRoot);
+    if (migration.migrated.length) {
+      console.log(`Migrated local app data to profile storage: ${migration.migrated.join(", ")}. Original files were retained.`);
+    }
+    for (const conflict of migration.conflicts) migrationConflicts.add(conflict.name);
+    if (migration.conflicts.length) {
+      console.error(`App data conflicts disable affected features: ${migration.conflicts.map((item) => item.name).join(", ")}`);
     }
   }
 
@@ -1101,8 +1106,7 @@ function startServer({
     );
 
     setImmediate(async () => {
-      const clipBaseDirectory = path.dirname(resolvedMp3Path);
-      const clipOutputDir = path.join(clipBaseDirectory, "clip-videos");
+      const clipOutputDir = path.join(episodeDir, "clip-videos");
       // The renderer reports through onProgress, including mid-render; remembered here
       // so a failure can still say how far the run got.
       let lastProgress = { current: 0, percent: 0 };
@@ -1518,6 +1522,11 @@ function startServer({
     }
 
     if (req.method === "POST" && pathname === "/api/upload-chapter-image") {
+      if (migrationConflicts.has("chapter-image-overrides.json") ||
+          [...migrationConflicts].some((name) => name.startsWith("manual-images/"))) {
+        sendJson(res, 409, { success: false, error: "Chapter image migration conflict. Resolve the old and profile copies before using chapter images." });
+        return;
+      }
       try {
         const body = await readRequestBody(req, { maxBytes: 30 * 1024 * 1024 });
         const payload = JSON.parse(body || "{}");
@@ -1567,6 +1576,11 @@ function startServer({
     }
 
     if (req.method === "POST" && pathname === "/api/clear-chapter-image") {
+      if (migrationConflicts.has("chapter-image-overrides.json") ||
+          [...migrationConflicts].some((name) => name.startsWith("manual-images/"))) {
+        sendJson(res, 409, { success: false, error: "Chapter image migration conflict. Resolve the old and profile copies before using chapter images." });
+        return;
+      }
       try {
         const body = await readRequestBody(req);
         const payload = JSON.parse(body || "{}");
@@ -2208,7 +2222,6 @@ function startServer({
             ? discovered.fallbackCoverPath
             : null;
 
-        const clipBaseDirectory = path.dirname(resolvedMp3Path);
         const preferredClipImagePath = resolvePreferredClipImagePath({
           resolvedMp3Path,
           resolvedImagePath: resolvedImagePath || fallbackCoverPath,
@@ -2222,12 +2235,12 @@ function startServer({
           return;
         }
 
-        const clipOutputDir = path.join(clipBaseDirectory, "clip-videos");
         const { episodeDir } = deriveEpisodeOutputPaths({
           repoRoot,
           discovered,
           mp3Path: resolvedMp3Path,
         });
+        const clipOutputDir = path.join(episodeDir, "clip-videos");
 
         // A second run for the same episode would race the first over identical
         // output and work-dir file names.
@@ -2464,11 +2477,12 @@ function startServer({
         });
         return;
       }
-      const captionsPath = path.join(
-        path.dirname(mp3Path),
-        "clip-videos",
-        "captions.txt",
+      const episodeCode = parseEpisodeFromMp3Path(mp3Path);
+      const episodeDir = findEpisodeOutputDirByCode(
+        repoRoot,
+        `${episodeCode.seasonCode}-${episodeCode.episodeCode}-`,
       );
+      const captionsPath = path.join(episodeDir || repoRoot, "clip-videos", "captions.txt");
       const captions = {};
       if (fs.existsSync(captionsPath)) {
         for (const raw of fs
@@ -2681,6 +2695,10 @@ function startServer({
       }
 
       try {
+        if (migrationConflicts.has("todoist-projects.json")) {
+          sendJson(res, 409, { success: false, error: "Todoist data migration conflict. Resolve the old and profile copies before using Todoist." });
+          return;
+        }
         const config = loadPostprocessConfig(repoRoot);
         const todoist = resolveTodoist(config);
         if (!todoist) {
@@ -3079,7 +3097,7 @@ function startServer({
           discovered,
           mp3Path,
         });
-        const clipDir = path.join(path.dirname(mp3Path), "clip-videos");
+        const clipDir = path.join(episodeDir, "clip-videos");
 
         // The channel's service picks the per-network metadata (YouTube requires a
         // video title and category), and the clip job's outputs carry each clip's
@@ -3381,6 +3399,10 @@ function startServer({
             parsedUrl.searchParams.get("error") || "No authorization code",
           );
         }
+        if (migrationConflicts.has("youtube-oauth.json")) {
+          sendJson(res, 409, { success: false, error: "YouTube token migration conflict. Resolve the old and profile copies before using YouTube." });
+          return;
+        }
         const youtube = resolveYoutube(loadPostprocessConfig(repoRoot));
         if (!youtube) {
           throw new Error("YouTube OAuth client is not configured");
@@ -3612,6 +3634,10 @@ function startServer({
           return;
         }
 
+        if (migrationConflicts.has("youtube-oauth.json")) {
+          sendJson(res, 409, { success: false, error: "YouTube token migration conflict. Resolve the old and profile copies before using YouTube." });
+          return;
+        }
         const youtube = resolveYoutube(loadPostprocessConfig(repoRoot));
         if (!youtube) {
           stream.error(
@@ -4163,6 +4189,11 @@ function startServer({
       const stream = startNdjsonStream(res);
       try {
         const payload = JSON.parse(body || "{}");
+        if (migrationConflicts.has("chapter-image-overrides.json") ||
+            [...migrationConflicts].some((name) => name.startsWith("manual-images/"))) {
+          stream.error("Chapter image migration conflict. Resolve the old and profile copies before processing this episode.");
+          return;
+        }
 
         // An episode run must start from the episode's own branch or a clean tree:
         // uncommitted work from another branch would be carried onto the episode

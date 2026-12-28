@@ -19,12 +19,13 @@ fs.writeFileSync(
 );
 
 const migrated = migrateAppData(repoRoot, appDataRoot);
-assert.deepEqual(migrated.sort(), [
+assert.deepEqual(migrated.migrated.sort(), [
   "chapter-image-overrides.json",
-  "manual-images",
+  "manual-images/cover.jpg",
   "todoist-projects.json",
   "youtube-oauth.json",
 ]);
+assert.deepEqual(migrated.conflicts, []);
 assert.equal(fs.readFileSync(path.join(appDataRoot, "manual-images", "cover.jpg"), "utf8"), "image bytes");
 assert.equal(
   JSON.parse(fs.readFileSync(path.join(appDataRoot, "chapter-image-overrides.json"), "utf8")).intro,
@@ -32,6 +33,10 @@ assert.equal(
 );
 assert.equal(fs.existsSync(path.join(repoRoot, "data", "youtube-oauth.json")), true);
 assert.equal(fs.statSync(path.join(appDataRoot, "youtube-oauth.json")).mode & 0o077, 0);
-assert.deepEqual(migrateAppData(repoRoot, appDataRoot), [], "second migration is a no-op");
+assert.deepEqual(migrateAppData(repoRoot, appDataRoot), { migrated: [], conflicts: [] }, "second migration is a no-op");
+
+fs.writeFileSync(path.join(repoRoot, "data", "todoist-projects.json"), '{"version":1,"episodes":{"new":true}}');
+const conflict = migrateAppData(repoRoot, appDataRoot);
+assert.equal(conflict.conflicts.some((item) => item.name === "todoist-projects.json"), true);
 
 console.log("app data migration tests passed");

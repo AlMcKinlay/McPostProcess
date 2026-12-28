@@ -31,6 +31,7 @@
         "to": "runtime",
         "filter": [
           "*.js",
+          "embed_chapter_images.py",
           "web/**",
           "todoist-template.json",
           "postprocess.config.example.json",

@@ -55,6 +55,11 @@ function resolveRuntimeRoot() {
   if (!fs.existsSync(path.join(root, "cli.js"))) {
     throw new Error(`The app runtime is missing from ${root}`);
   }
+  for (const required of ["embed_chapter_images.py", "todoist-template.json"]) {
+    if (!fs.existsSync(path.join(root, required))) {
+      throw new Error(`The app runtime is missing required file ${required}`);
+    }
+  }
   return root;
 }
 

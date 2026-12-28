@@ -1,4 +1,5 @@
 const path = require("node:path");
+const fs = require("node:fs");
 const { DEFAULT_TIMEZONE, fileExists, readJson } = require("./utils");
 
 const CONFIG_FILE_NAME = "postprocess.config.json";
@@ -265,6 +266,20 @@ function loadPostprocessConfig(repoRoot, configPath) {
   }
   for (const key of ["defaultAuthor", "outputRoot", "episodesRoot"]) {
     assertNonEmptyString(key, config[key]);
+  }
+
+  const root = fs.realpathSync(repoRoot);
+  const output = path.resolve(root, config.outputRoot);
+  const relative = path.relative(root, output);
+  if (!relative || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+    throw new Error(`Invalid "outputRoot": path must stay inside the podcast checkout.`);
+  }
+  let existing = output;
+  while (!fs.existsSync(existing)) existing = path.dirname(existing);
+  const realExisting = fs.realpathSync(existing);
+  const realRelative = path.relative(root, realExisting);
+  if (realRelative === ".." || realRelative.startsWith(`..${path.sep}`) || path.isAbsolute(realRelative)) {
+    throw new Error(`Invalid "outputRoot": path escapes the podcast checkout through a symlink.`);
   }
 
   return config;
