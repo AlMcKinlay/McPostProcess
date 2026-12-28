@@ -1,0 +1,18 @@
+{
+  "name": "mc-post-process",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Podcast post-processing desktop application",
+  "main": "app/main.js",
+  "scripts": {
+    "start": "cd app && npm start",
+    "package": "cd app && npm run dist",
+    "test": "node --test \"*.test.js\" \"web/*.test.js\" \"web/public/*.test.js\"",
+    "postprocess": "node cli.js",
+    "test:postprocess": "npm test",
+    "package-app": "cd app && npm install && npm run package"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

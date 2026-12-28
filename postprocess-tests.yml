@@ -1,0 +1,31 @@
+# FFmpeg fixtures need drawtext/libass; chapter embedding needs mutagen.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "**"
+  pull_request:
+    paths:
+      - "**"
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.15"
+      - name: Install ffmpeg and the clip subtitle font
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core
+      - name: Install mutagen
+        run: python3 -m pip install mutagen
+      # The tool is zero-dependency, so there is no npm ci to run first.
+      - run: npm test

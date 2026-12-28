@@ -1,0 +1,24 @@
+{
+  "defaultAuthor": "Al McKinlay",
+  "releaseTimeLocal": "19:00:00",
+  "timezone": "Europe/London",
+  "outputRoot": "content/episode",
+  "episodesRoot": "~/Podcast/Episodes",
+  "notion": {
+    "episodesDatabaseId": null
+  },
+  "todoist": {
+    "parentProjectId": null
+  },
+  "youtube": {
+    "channelId": null
+  },
+  "profanityWords": [
+    "fuck*",
+    "shit*",
+    "bitch*",
+    "cunt*",
+    "asshole*",
+    "motherfucker*"
+  ]
+}

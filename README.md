@@ -163,7 +163,7 @@ on the site:
 
 ## Configuration
 
-Main config is `postprocess.config.json` at the repo root; every key is optional, with
+Podcast settings are supplied by a named app profile; `postprocess.config.example.json` is a template for those settings; every key is optional, with
 defaults in `config.js`.
 
 The pre-recording and Notion integration work is tracked in
