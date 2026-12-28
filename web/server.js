@@ -884,11 +884,11 @@ function listEpisodeSourceFoldersIfPresent(episodesRoot) {
     }
   } catch (error) {
     if (error.code === "ENOENT") {
-      return [];
+      return { sources: [], missingRoot: root };
     }
     throw error;
   }
-  return listEpisodeSourceFolders({ episodesRoot });
+  return { sources: listEpisodeSourceFolders({ episodesRoot }), missingRoot: null };
 }
 
 function daysBetweenCalendarDates(start, end) {
@@ -2788,11 +2788,19 @@ function startServer({
         }
 
         const usingNotion = Array.isArray(notionEpisodes);
-        const sources = usingNotion
-          ? listEpisodeSourceFoldersIfPresent(config.episodesRoot)
-          : listEpisodeSourceFolders({
-              episodesRoot: config.episodesRoot,
-            });
+        let sources;
+        if (usingNotion) {
+          const result = listEpisodeSourceFoldersIfPresent(config.episodesRoot);
+          sources = result.sources;
+          if (result.missingRoot) {
+            const rootWarning = `Episodes root was not found: ${result.missingRoot}. Check episodesRoot in your profile config.`;
+            warning = warning ? `${warning} ${rootWarning}` : rootWarning;
+          }
+        } else {
+          sources = listEpisodeSourceFolders({
+            episodesRoot: config.episodesRoot,
+          });
+        }
         const sourceByCode = new Map(
           sources.map((source) => [source.code, source]),
         );

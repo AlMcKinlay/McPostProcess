@@ -244,8 +244,34 @@ async function main() {
   assert.equal(authError.status, 400);
   assert.match(authError.body.error, /401.*unauthorized/);
 
+  const missingRootRepo = createTestRepo();
+  const missingEpisodesRoot = path.join(missingRootRepo.repoRoot, "missing-episodes");
+  fs.writeFileSync(
+    path.join(missingRootRepo.repoRoot, "postprocess.config.json"),
+    JSON.stringify({
+      episodesRoot: missingEpisodesRoot,
+      outputRoot: "content/episode",
+      timezone: "Europe/London",
+      notion: { episodesDatabaseId: "episodes-db" },
+    }),
+  );
+  const missingRootResponse = await requestEpisodeList({
+    repoRoot: missingRootRepo.repoRoot,
+    listNotionEpisodesImpl: async () => [
+      notionEpisode({
+        code: "13-03",
+        subject: "Future episode",
+        releaseDate: shiftDate(today, 7),
+      }),
+    ],
+  });
+  assert.equal(missingRootResponse.status, 200);
+  assert.match(missingRootResponse.body.warning, /Episodes root was not found/);
+  assert.ok(missingRootResponse.body.warning.includes(missingEpisodesRoot));
+
   fs.rmSync(repoRoot, { recursive: true, force: true });
   fs.rmSync(offlineRepo.repoRoot, { recursive: true, force: true });
+  fs.rmSync(missingRootRepo.repoRoot, { recursive: true, force: true });
   console.log("episode list tests passed");
 }
 

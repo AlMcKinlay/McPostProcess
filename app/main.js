@@ -102,9 +102,13 @@ async function selectOrLoadProfile(
 
     const profileId = brand.defaultProfileId;
     const configPath = path.join(profilesDir, `${profileId}.json`);
+    const legacyConfig = path.join(selected.filePaths[0], "postprocess.config.json");
     const exampleConfig = path.join(runtimeRoot, "postprocess.config.example.json");
-    const initialSettings = fs.existsSync(exampleConfig)
-      ? JSON.parse(fs.readFileSync(exampleConfig, "utf8"))
+    const seedConfigPath = fs.existsSync(legacyConfig)
+      ? legacyConfig
+      : exampleConfig;
+    const initialSettings = fs.existsSync(seedConfigPath)
+      ? JSON.parse(fs.readFileSync(seedConfigPath, "utf8"))
       : {};
     fs.mkdirSync(profilesDir, { recursive: true });
     fs.writeFileSync(configPath, `${JSON.stringify(initialSettings, null, 2)}\n`, {
