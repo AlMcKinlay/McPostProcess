@@ -70,18 +70,11 @@ is not part of the initial read-only client.
   derived recording dates, local gitignored ID storage, due-date reset, and
   confirmation-gated project removal.
 
-## Remaining Tickets [Not Started]
+## Open tickets
 
-- **Ticket 6 — Share Drive folder & write its link to Notion [Not Started]:** Use
-  Drive API to share the folder with co-hosts and write its URL to Notion's
-  `Google Drive` property. Requires Drive OAuth/permissions and read/write
-  Notion access.
-- **Ticket 7 — Add existing news items to Notion shownotes [Not Started]:**
-  Populate the episode page's Game News / shownotes template. Requires
-  read/write Notion access.
-- **Ticket 8 — Planning Board integration [Not Started]:** View/promote
-  `Suggestion` and `Unplanned` records to `Planned`, with inferred `SS.EE`
-  codes and Wednesday dates. Requires read/write Notion access.
+The remaining write integrations are tracked as separate issues under
+[`.scratch/pre-record-notion/`](.scratch/pre-record-notion/spec.md):
 
-Tickets 6–8 are separate write integrations and should be scoped and reviewed
-before implementation.
+- [Ticket 6 — Share the local Drive folder and write its link to Notion](.scratch/pre-record-notion/issues/06-share-drive-folder-to-notion.md)
+- [Ticket 7 — Add existing news items to Notion shownotes](.scratch/pre-record-notion/issues/07-add-news-to-notion-shownotes.md)
+- [Ticket 8 — Planning Board integration](.scratch/pre-record-notion/issues/08-planning-board-integration.md)
