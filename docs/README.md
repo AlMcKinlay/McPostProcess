@@ -9,6 +9,10 @@
 | To understand the Notion prep work and its decisions | [Pre-record and Notion effort spec](../.scratch/pre-record-notion/spec.md) |
 | To work with repo instructions, terminology, or issue files | [Agent guidance](agents/README.md) |
 
+## Feature decisions
+
+- [Archive released episodes](../.scratch/episode-archive/spec.md)
+
 ## Open work
 
 Tickets live under `.scratch/`, grouped by effort:
