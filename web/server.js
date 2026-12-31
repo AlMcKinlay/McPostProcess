@@ -2294,7 +2294,7 @@ function startServer({
 
         sendJson(res, 200, {
           success: true,
-          outputDirectory: clipBaseDirectory,
+          outputDirectory: clipOutputDir,
           imagePathUsed: preferredClipImagePath,
           episodeDir,
         });
