@@ -1,6 +1,6 @@
 # Move and discover episodes
 
-Status: ready-for-agent
+Status: resolved
 
 ## Acceptance criteria
 

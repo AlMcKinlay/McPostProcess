@@ -280,6 +280,12 @@ function hasActiveJobs() {
   return activeJobs.size > 0;
 }
 
+function hasActiveJobsForCode(code) {
+  return [...activeJobs.keys()].some(key =>
+    path.basename(key.split("\n")[0]).startsWith(code + "-"),
+  );
+}
+
 function hasActiveJobsFor(episodeDir) {
   const prefix = `${path.resolve(episodeDir)}\n`;
   return [...activeJobs.keys()].some((key) => key.startsWith(prefix));
@@ -340,5 +346,6 @@ module.exports = {
   getJobAbortController,
   hasActiveJobs,
   hasActiveJobsFor,
+  hasActiveJobsForCode,
   resetEpisodeState,
 };

@@ -111,6 +111,7 @@ const {
 } = require("../notion");
 const { inferPublishDateForEpisode } = require("../sequence-inference");
 const episodeState = require("../episode-state");
+const archive = require("../episode-archive");
 const {
   chapterImageOverridesPath,
   computeWaveformPeaks,
@@ -2793,8 +2794,10 @@ function startServer({
     // Notion is authoritative for planned episodes; local Drive/repository state
     // enriches each row. When Notion is unavailable, preserve the folder-only list
     // and explain that unrecorded episodes cannot be shown.
-    if (req.method === "GET" && pathname === "/api/episode-list") {
+    const archiveRequest = req.method === "POST" && pathname === "/api/archive-episode";
+    if (archiveRequest || (req.method === "GET" && pathname === "/api/episode-list")) {
       try {
+        const request = archiveRequest ? JSON.parse(await readRequestBody(req)) : null;
         const config = loadPostprocessConfig(repoRoot);
         const notion = resolveNotion(config);
         let notionEpisodes = null;
@@ -2830,11 +2833,19 @@ function startServer({
         const sourceByCode = new Map(
           sources.map((source) => [source.code, source]),
         );
+        let archived = new Set();
+        try {
+          archived = archive.archivedCodes(config);
+        } catch (error) {
+          if (archiveRequest) throw error;
+          warning = [warning, `Cannot check archive: ${error.message}`].filter(Boolean).join(" ");
+        }
+        for (const code of sourceByCode.keys()) archived.delete(code);
         const todoistProjects = readTodoistProjectStore(repoRoot, appDataRoot).episodes;
         const now = Date.now();
         const today = getCalendarDateInTimezone(new Date(now), config.timezone);
         const candidates = usingNotion
-          ? selectNotionEpisodesForPicker(notionEpisodes, {
+          ? selectNotionEpisodesForPicker(notionEpisodes.filter(item => !archived.has(item.code)), {
               today,
               timezone: config.timezone,
               sourceCodes: new Set(sources.map((source) => source.code)),
@@ -2995,6 +3006,8 @@ function startServer({
           }
 
           episodes.push({
+            archiveAt: archive.releaseTime(indexDateString || state?.reviewOverrides?.publishDate || notionEpisode?.releaseDate, config),
+            archiveSteps: archive.outstanding(state),
             code,
             name:
               notionEpisode?.subject || source?.name || "Untitled episode",
@@ -3015,8 +3028,24 @@ function startServer({
             status,
           });
         }
+        if (archiveRequest) {
+          const episode = episodes.find(item => item.code === request.code);
+          const plan = archive.planArchive(config, episode);
+          if (episodeState.hasActiveJobsForCode(plan.code)) {
+            throw new Error("Wait for this episode’s jobs to finish before archiving.");
+          }
+          if (request.confirm === true) {
+            if (!require("node:util").isDeepStrictEqual(request.plan, plan)) {
+              throw new Error("Archive details changed. Review the episode again.");
+            }
+            archive.moveArchive(plan);
+          }
+          sendJson(res, 200, { success: true, plan });
+          return;
+        }
         sendJson(res, 200, {
           success: true,
+          archivedCodes: [...archived],
           source: usingNotion ? "notion" : "drive",
           warning,
           episodes,
