@@ -6299,7 +6299,97 @@ function cacheEpisodePicker(episodes) {
   }
 }
 
+const archiveButton = document.getElementById("archive-episode");
+const archiveDialog = document.getElementById("archive-dialog");
+const archiveNote = document.getElementById("archive-note");
+let archiveBusy = false;
+let archiveTimer;
+let pickerRevision = 0;
+
+function renderArchiveAction() {
+  clearTimeout(archiveTimer);
+  const code = selectedPickerEpisode?.code || getCurrentEpisodePickerFallback()?.code;
+  const episode = episodePickerEpisodes.find(item => item.code === code);
+  const delay = episode?.archiveAt - Date.now();
+  archiveButton.disabled = archiveBusy || !episode?.folderPath || !episode.archiveAt || delay > 0;
+  if (archiveBusy) return;
+  if (!episode?.folderPath || !episode.archiveAt) {
+    archiveNote.textContent = "Requires a local episode folder and a release date.";
+  } else if (delay > 0) {
+    archiveNote.textContent = "Available after " + new Date(episode.archiveAt).toLocaleString("en-GB");
+    archiveTimer = setTimeout(renderArchiveAction, Math.min(delay, 2147483647));
+  } else {
+    archiveNote.textContent = "Move this folder to its season archive and remove it from the picker.";
+  }
+}
+
+async function archiveRequest(code, plan) {
+  const response = await fetch("/api/archive-episode", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code, plan, confirm: Boolean(plan) }),
+  });
+  const body = await response.json();
+  if (!response.ok || !body.success) throw new Error(body.error || "Could not archive episode");
+  return body.plan;
+}
+
+function confirmArchive(plan) {
+  document.getElementById("archive-heading").textContent = "Archive " + plan.code + "?";
+  document.getElementById("archive-from").textContent = plan.source;
+  document.getElementById("archive-to").textContent = plan.destination;
+  document.getElementById("archive-warning").textContent = plan.steps.length
+    ? "Outstanding publishing steps\n• " + plan.steps.join("\n• ") : "";
+  const confirm = document.getElementById("archive-confirm");
+  confirm.textContent = plan.steps.length ? "Archive Anyway" : "Archive Episode";
+  archiveDialog.returnValue = "";
+  confirm.onclick = () => archiveDialog.close("archive");
+  document.getElementById("archive-cancel").onclick = () => archiveDialog.close();
+  archiveDialog.showModal();
+  return new Promise(resolve => {
+    archiveDialog.onclose = () => resolve(archiveDialog.returnValue === "archive");
+  });
+}
+
+archiveButton.addEventListener("click", async () => {
+  const code = selectedPickerEpisode?.code || getCurrentEpisodePickerFallback()?.code;
+  if (!code || archiveBusy) return;
+  const version = episodeSelectionVersion;
+  archiveBusy = true;
+  archiveButton.disabled = true;
+  archiveNote.textContent = "Checking folder and publishing steps…";
+  let errorMessage;
+  try {
+    if (isRunRequestInFlight || isDiscovering) throw new Error("Wait for processing to finish.");
+    const plan = await archiveRequest(code);
+    if (version !== episodeSelectionVersion || !(await confirmArchive(plan))) return;
+    if (version !== episodeSelectionVersion) return;
+    archiveNote.textContent = "Moving episode folder…";
+    await archiveRequest(code, plan);
+    pickerRevision++;
+    episodePickerEpisodes = episodePickerEpisodes.filter(item => item.code !== code);
+    cacheEpisodePicker(episodePickerEpisodes);
+    addStatus(`Archived ${code} to ${plan.destination}`);
+    await refreshEpisodePicker();
+    if (version === episodeSelectionVersion) selectAfterArchive();
+  } catch (error) {
+    errorMessage = error.message;
+  } finally {
+    archiveBusy = false;
+    renderArchiveAction();
+    if (errorMessage) archiveNote.textContent = errorMessage;
+  }
+});
+
+function selectAfterArchive() {
+  const next = episodePickerEpisodes.find(item => item.nextUpcoming) ||
+    findCachedUpcomingEpisode(episodePickerEpisodes) || episodePickerEpisodes[0];
+  if (next) loadEpisodeFromPicker(next);
+  else window.location.replace("/");
+}
+
 async function refreshEpisodePicker() {
+  const revision = pickerRevision;
   let body;
   try {
     const response = await fetch("/api/episode-list");
@@ -6310,9 +6400,17 @@ async function refreshEpisodePicker() {
     if (!Array.isArray(body.episodes)) {
       throw new Error("Episode list returned an invalid response");
     }
+    if (revision !== pickerRevision) return null;
+    const archived = new Set(body.archivedCodes || []);
+    if (archived.size) {
+      episodePickerEpisodes = episodePickerEpisodes.filter(item => !archived.has(item.code));
+      cacheEpisodePicker(episodePickerEpisodes);
+    }
     if (body.source !== "drive" || !episodePickerEpisodes.length) {
       episodePickerEpisodes = body.episodes;
     }
+    const selectedCode = selectedPickerEpisode?.code || getCurrentEpisodePickerFallback()?.code;
+    if (!archiveBusy && archived.has(selectedCode)) selectAfterArchive();
     if (selectedPickerEpisode) {
       selectedPickerEpisode =
         episodePickerEpisodes.find(
@@ -6386,6 +6484,7 @@ function appendEpisodeRowContent(target, episode) {
 }
 
 function renderEpisodePicker() {
+  renderArchiveAction();
   const currentMp3 = String(
     form.elements.namedItem("mp3Path")?.value || "",
   ).trim();

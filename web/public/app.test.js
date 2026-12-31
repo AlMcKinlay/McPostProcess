@@ -1801,3 +1801,54 @@ Promise.all([
     console.error("episode preparation tab tests failed:", error);
     process.exitCode = 1;
   });
+
+async function testArchiveEpisodeConfirmation() {
+  const plan = { code: "12-25", source: "/Episodes/12-25", destination: "/Archive/12 - Winter 3/12-25", steps: ["Schedule clips"] };
+  const current = { code: plan.code, name: "Released", folderPath: plan.source, folderExists: true, archiveAt: 1, notionBacked: true };
+  const next = { code: "13-01", name: "Next", notionBacked: true, nextUpcoming: true };
+  let moved = false;
+  const { context, document } = loadApp({
+    fetchImpl: async (url, options) => {
+      if (url === "/api/episode-list") {
+        return { ok: true, json: async () => ({ success: true, source: "notion", episodes: moved ? [next] : [current, next] }) };
+      }
+      if (url === "/api/archive-episode") {
+        const request = JSON.parse(options.body);
+        assert.equal(request.code, plan.code);
+        if (request.confirm) {
+          assert.deepEqual(request.plan, plan);
+          moved = true;
+        }
+        return { ok: true, json: async () => ({ success: true, plan }) };
+      }
+      return { ok: false, status: 404 };
+    },
+  });
+  await context.refreshEpisodePicker();
+  context.loadEpisodeFromPicker(current);
+  const element = id => document.getElementById(id);
+  const dialog = element("archive-dialog");
+  dialog.showModal = () => {};
+  dialog.close = value => {
+    dialog.returnValue = value;
+    dialog.onclose();
+  };
+  for (const action of ["cancel", "confirm"]) {
+    assert.equal(element("archive-episode").disabled, false);
+    const pending = element("archive-episode").click();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(element("archive-to").textContent, plan.destination);
+    assert.match(element("archive-warning").textContent, /Schedule clips/);
+    assert.equal(element("archive-confirm").textContent, "Archive Anyway");
+    element("archive-" + action).onclick();
+    await pending;
+    assert.equal(moved, action === "confirm");
+  }
+  assert.equal(vm.runInContext("selectedPickerEpisode.code", context), next.code);
+  assert.equal(element("episode-picker-list").children.length, 1);
+}
+
+testArchiveEpisodeConfirmation().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

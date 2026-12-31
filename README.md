@@ -151,6 +151,21 @@ episode title, burned-in subtitles and a progress bar.
   block a run. A full episode costs ~4 requests; free-tier quotas are per model, so a
   rate-limited request automatically moves down the `llm.fallbackModels` list.
 
+### Archive a released episode
+
+After the scheduled release time, open **Publish → Archive Episode**. Check
+the source and destination before confirming. If publishing steps remain,
+**Archive Anyway** moves the folder without completing those steps. Wait for
+running jobs to finish first.
+
+The app moves the entire synced folder to a season directory such as
+`Archive/12 - Winter 3/` and selects another episode. Archive defaults to a
+sibling of Episodes. Set `archiveRoot` in `postprocess.config.json` to override
+it (relative paths start at `episodesRoot`). Use the same filesystem for both.
+Website files, publishing history and remote services stay unchanged.
+
+To restore an episode, move its folder back to Episodes and refresh the picker.
+
 ## Episode Number Inference
 
 Without `--episode-number`, the next episode code is inferred from the episodes already

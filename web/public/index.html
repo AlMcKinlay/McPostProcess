@@ -653,8 +653,28 @@
               Open Clips Tab
             </button>
           </div>
+          <div class="publish-row archive-row">
+            <div class="publish-info">
+              <strong>Archive episode</strong>
+              <div id="archive-note" class="publish-state" role="status"></div>
+            </div>
+            <button type="button" id="archive-episode" disabled>Archive Episode</button>
+          </div>
         </section>
       </div>
+      <dialog id="archive-dialog" aria-labelledby="archive-heading">
+        <h2 id="archive-heading"></h2>
+        <p>Move the entire episode folder, including recordings and transcripts.</p>
+        <strong>From</strong>
+        <p id="archive-from"></p>
+        <strong>To</strong>
+        <p id="archive-to"></p>
+        <p id="archive-warning"></p>
+        <div class="archive-actions">
+          <button type="button" id="archive-cancel" autofocus>Cancel</button>
+          <button type="button" id="archive-confirm">Archive Episode</button>
+        </div>
+      </dialog>
     </main>
 
     <div id="status-dock">

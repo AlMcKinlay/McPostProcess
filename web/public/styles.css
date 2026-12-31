@@ -587,3 +587,23 @@ section {
 .status-secondary {
   opacity: 0.55;
 }
+
+.publish-row.archive-row {
+  margin-top: 2rem;
+  border-color: var(--line-strong);
+}
+
+#archive-dialog {
+  width: min(34rem, 94vw);
+  padding: 1.5rem;
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+
+#archive-dialog::backdrop { background: rgb(0 0 0 / 65%); }
+#archive-dialog h2 { margin-top: 0; }
+#archive-warning { color: #fbbf24; white-space: pre-line; }
+.archive-actions { display: flex; justify-content: flex-end; gap: 0.75rem; }

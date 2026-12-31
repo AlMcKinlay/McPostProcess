@@ -1,6 +1,6 @@
 # Archive from Publish
 
-Status: ready-for-agent
+Status: resolved
 
 ## Acceptance criteria
 
