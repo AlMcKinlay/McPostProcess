@@ -4,7 +4,12 @@ const { runCommand } = require("./utils");
 
 const PROFILE_SCHEMA_VERSION = 1;
 
-function canonicalRepoRoot(repoPath) {
+function repositoryIdentity(origin) {
+  const match = /^(?:git@github\.com:|ssh:\/\/git@github\.com(?::22)?\/|https:\/\/github\.com(?::443)?\/)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(origin);
+  return match ? match[1].toLowerCase() : null;
+}
+
+function canonicalRepoRoot(repoPath, githubRepository) {
   const resolved = fs.realpathSync(path.resolve(String(repoPath || "")));
   const result = runCommand("git", ["rev-parse", "--show-toplevel"], {
     cwd: resolved,
@@ -22,7 +27,11 @@ function canonicalRepoRoot(repoPath) {
   if (remote.status !== 0 || !remote.stdout.trim()) {
     throw new Error("Selected podcast repository needs an origin remote.");
   }
-  return { repoRoot: root, origin: remote.stdout.trim() };
+  const origin = remote.stdout.trim();
+  if (githubRepository && repositoryIdentity(origin) !== githubRepository.toLowerCase()) {
+    throw new Error(`Choose a checkout of github.com/${githubRepository}. The selected repository has a different origin.`);
+  }
+  return { repoRoot: root, origin };
 }
 
 function readProfiles(filePath) {
@@ -43,12 +52,12 @@ function writeProfiles(filePath, config) {
   fs.renameSync(temporaryPath, filePath);
 }
 
-function savePodcastProfile(filePath, { id, name, repoPath, settings = {} }) {
+function savePodcastProfile(filePath, { id, name, repoPath, githubRepository, settings = {} }) {
   if (!/^[a-z0-9][a-z0-9-]*$/.test(String(id || ""))) {
     throw new Error("Profile id must use lowercase letters, numbers, and hyphens.");
   }
   if (!String(name || "").trim()) throw new Error("Profile name is required.");
-  const workspace = canonicalRepoRoot(repoPath);
+  const workspace = canonicalRepoRoot(repoPath, githubRepository);
   const config = readProfiles(filePath);
   const profile = { id, name: String(name).trim(), ...workspace, settings };
   const existingIndex = config.profiles.findIndex((entry) => entry.id === id);
@@ -59,12 +68,13 @@ function savePodcastProfile(filePath, { id, name, repoPath, settings = {} }) {
   return profile;
 }
 
-function getActiveProfile(filePath) {
+function getActiveProfile(filePath, githubRepository) {
   const config = readProfiles(filePath);
   const profile = config.profiles.find((entry) => entry.id === config.activeProfileId);
   if (!profile) return null;
-  const workspace = canonicalRepoRoot(profile.repoRoot);
-  if (workspace.origin !== profile.origin) {
+  const workspace = canonicalRepoRoot(profile.repoRoot, githubRepository);
+  if (workspace.origin !== profile.origin &&
+      (!githubRepository || repositoryIdentity(profile.origin) !== githubRepository.toLowerCase())) {
     throw new Error(`Podcast repository remote changed for profile "${profile.name}". Re-select its checkout.`);
   }
   return { ...profile, repoRoot: workspace.repoRoot };

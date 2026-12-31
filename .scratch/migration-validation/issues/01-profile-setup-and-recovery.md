@@ -1,6 +1,6 @@
 # Validate profile setup and recovery
 
-Status: ready-for-agent
+Status: resolved
 
 Type: task
 
@@ -32,3 +32,11 @@ was rejected. The smoke check waited for the window to load.
 origin and loaded the UI. The current check compares a saved remote on later
 launches. Validate the intended repository before seeding settings or saving
 a new or repaired profile. Retest with both SSH and HTTPS THS remotes.
+
+## Resolution
+
+Passed on macOS using the local Electron source and isolated profile directories.
+Scripted selections rejected an unrelated GitHub owner before first-run settings
+were created and again during recovery. The THS SSH checkout launched, then
+recovered at a new path using HTTPS with settings preserved byte-for-byte.
+The next launch reused the stored checkout without a prompt.

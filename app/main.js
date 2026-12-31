@@ -73,14 +73,13 @@ function profilePaths() {
 
 async function selectOrLoadProfile(
   runtimeRoot,
-  getActiveProfile,
-  savePodcastProfile,
+  { canonicalRepoRoot, getActiveProfile, savePodcastProfile },
   brand,
 ) {
   const { profilesFile, profilesDir } = profilePaths();
   let profile;
   try {
-    profile = getActiveProfile(profilesFile);
+    profile = getActiveProfile(profilesFile, brand.githubRepository);
   } catch (error) {
     const choice = dialog.showMessageBoxSync({
       type: "warning",
@@ -102,28 +101,26 @@ async function selectOrLoadProfile(
 
     const profileId = brand.defaultProfileId;
     const configPath = path.join(profilesDir, `${profileId}.json`);
-    const legacyConfig = path.join(selected.filePaths[0], "postprocess.config.json");
-    const exampleConfig = path.join(runtimeRoot, "postprocess.config.example.json");
-    const seedConfigPath = fs.existsSync(legacyConfig)
-      ? legacyConfig
-      : exampleConfig;
-    const initialSettings = fs.existsSync(seedConfigPath)
-      ? JSON.parse(fs.readFileSync(seedConfigPath, "utf8"))
-      : {};
-    fs.mkdirSync(profilesDir, { recursive: true });
-    fs.writeFileSync(configPath, `${JSON.stringify(initialSettings, null, 2)}\n`, {
-      mode: 0o600,
-    });
-    const savedProfile = savePodcastProfile(profilesFile, {
+    const { repoRoot } = canonicalRepoRoot(selected.filePaths[0], brand.githubRepository);
+    if (!fs.existsSync(configPath)) {
+      const legacyConfig = path.join(repoRoot, "postprocess.config.json");
+      const exampleConfig = path.join(runtimeRoot, "postprocess.config.example.json");
+      const seedConfigPath = fs.existsSync(legacyConfig) ? legacyConfig : exampleConfig;
+      const initialSettings = JSON.parse(fs.readFileSync(seedConfigPath, "utf8"));
+      fs.mkdirSync(profilesDir, { recursive: true });
+      fs.writeFileSync(configPath, `${JSON.stringify(initialSettings, null, 2)}\n`, {
+        mode: 0o600,
+        flag: "wx",
+      });
+    }
+    profile = savePodcastProfile(profilesFile, {
       id: profileId,
       name: brand.defaultProfileName,
-      repoPath: selected.filePaths[0],
+      repoPath: repoRoot,
+      githubRepository: brand.githubRepository,
       settings: { configPath },
     });
-    const previousProfile = JSON.parse(fs.readFileSync(profilesFile, "utf8"))
-      .profiles.find((entry) => entry.id === profileId);
-    profile = { ...savedProfile, settings: previousProfile.settings };
-    const legacySecretsPath = path.join(savedProfile.repoRoot, "postprocess.config.local.json");
+    const legacySecretsPath = path.join(profile.repoRoot, "postprocess.config.local.json");
     const profileSecretsPath = path.join(profilesDir, `${profileId}.local.json`);
     if (fs.existsSync(legacySecretsPath) && !fs.existsSync(profileSecretsPath)) {
       fs.copyFileSync(legacySecretsPath, profileSecretsPath, fs.constants.COPYFILE_EXCL);
@@ -203,7 +200,7 @@ app.whenReady().then(async () => {
   let startServer;
   try {
     runtimeRoot = resolveRuntimeRoot();
-    const { getActiveProfile, savePodcastProfile } = require(
+    const profiles = require(
       path.join(runtimeRoot, "profiles.js"),
     );
     const brand = JSON.parse(
@@ -211,8 +208,7 @@ app.whenReady().then(async () => {
     );
     profile = await selectOrLoadProfile(
       runtimeRoot,
-      getActiveProfile,
-      savePodcastProfile,
+      profiles,
       brand,
     );
     if (!profile) {
