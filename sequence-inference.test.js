@@ -78,6 +78,7 @@ const incrementRoot = makeContentRoot([
 ]);
 const incremented = inferNextSeasonEpisode({
   contentEpisodeRoot: incrementRoot,
+  publishDate: "2026-08-12T19:00:00+01:00",
   ...options,
 });
 assert.equal(incremented.seasonCode, "12");
@@ -89,6 +90,7 @@ const cappedRoot = makeContentRoot([
 ]);
 const capped = inferNextSeasonEpisode({
   contentEpisodeRoot: cappedRoot,
+  publishDate: "2026-08-12T19:00:00+01:00",
   ...options,
 });
 assert.equal(capped.seasonCode, "13");
