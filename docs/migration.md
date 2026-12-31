@@ -6,6 +6,12 @@ data is stored under the user's application data directory, and generated episod
 outputs are written under the selected podcast checkout. Migration conflicts are
 reported and disable the feature that depends on conflicting data.
 
+## Where episode state lives
+
+The desktop app stores episode state in the profile, separate from generated
+files in the podcast checkout. See the [storage layout](../README.md#configuration).
+This supersedes the original checkout-based state design in the historical plan below.
+
 ## Verified in this repository
 
 - The full test suite passes: 52 tests.
@@ -44,7 +50,7 @@ can change files or branches.
 > **Historical plan.** The original application migration is complete. This file
 > records the rationale and intended extraction steps; its validation and cutover
 > checklist is operational history, not a list of unfinished application features.
-> The status and out-of-scope operational checks are recorded below.
+> The status and out-of-scope operational checks are recorded above.
 
 ## Recommendation
 

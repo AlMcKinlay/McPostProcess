@@ -233,9 +233,16 @@ playlist management was requested still uploads, and the playlist step opens a f
 authorization tab instead.
 
 Persistent per-chapter image overrides and manually selected images live in the profile's
-per-user app data. Generated scratch data and the server lock live in that profile's
-cache directory. Episode outputs and `postprocess-state.json` remain in the selected
-podcast checkout.
+per-user app data. Under Electron's Application Support directory, each podcast has its own
+`podcasts/<profile-id>/` folder.
+
+- `episode-state/<year>/<season>/<episode>/postprocess-state.json` holds review
+  edits, job progress and publishing history. Back up this folder with the profile.
+- `cache/` holds generated scratch data. The server lock sits at the profile root.
+- The podcast checkout holds the generated episode pages, transcripts, chapter
+  metadata, full MP4s and clips under `outputRoot`.
+
+Without an app data directory, the standalone server keeps state beside the episode.
 
 The Todoist task template is the editable data file `todoist-template.json`. Task names, sections, priorities,
 subtask relationships, and relative due-date rules can be changed there without
@@ -260,9 +267,6 @@ CI) never installs Chromium. One-time setup:
 npm run package-app
 ```
 
-That produces `dist/mac-arm64/THS Post-Process.app` (revealed in Finder for copying
-to Applications) with the show icon and this repo's
-location baked in — pin it to the dock. Clicking it runs the pipeline server in-process
-and opens the prefilled UI in its own window; closing the window quits everything. The
-app loads the pipeline code from the repo checkout at launch, so day-to-day changes need
-no rebuild.
+That produces `app/dist/mac-arm64/THS Post-Process.app`. Copy it to Applications.
+The app bundles the pipeline and UI. Rebuild and replace the app to pick up code
+changes. Closing its window stops the server.
