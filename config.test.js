@@ -180,3 +180,20 @@ assert.throws(
   () => loadPostprocessConfig(rootWith({ todoist: { parentProjectId: 123 } })),
   (error) => error.message.includes('"todoist.parentProjectId"'),
 );
+
+const { checkEpisodeOutput } = require("./config");
+const checkout = rootWith(null);
+const outside = rootWith(null);
+const output = path.join(checkout, defaults.outputRoot);
+const episode = path.join(output, "year3", "winter", "12-26-title");
+fs.mkdirSync(output, { recursive: true });
+const check = () => checkEpisodeOutput(checkout, defaults.outputRoot, episode);
+check();
+fs.symlinkSync(outside, path.join(output, "year3"));
+assert.throws(check, /symlink/);
+fs.unlinkSync(path.join(output, "year3"));
+fs.mkdirSync(episode, { recursive: true });
+fs.symlinkSync(path.join(outside, "missing"), path.join(episode, "index.md"));
+assert.throws(check, /symlink/);
+fs.rmSync(checkout, { recursive: true });
+fs.rmSync(outside, { recursive: true });

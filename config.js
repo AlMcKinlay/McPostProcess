@@ -268,24 +268,45 @@ function loadPostprocessConfig(repoRoot, configPath) {
     assertNonEmptyString(key, config[key]);
   }
 
-  const root = fs.realpathSync(repoRoot);
-  const output = path.resolve(root, config.outputRoot);
-  const relative = path.relative(root, output);
-  if (!relative || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
-    throw new Error(`Invalid "outputRoot": path must stay inside the podcast checkout.`);
+  if (path.isAbsolute(config.outputRoot)) {
+    throw new Error('Invalid "outputRoot": expected a checkout-relative path.');
   }
-  let existing = output;
-  while (!fs.existsSync(existing)) existing = path.dirname(existing);
-  const realExisting = fs.realpathSync(existing);
-  const realRelative = path.relative(root, realExisting);
-  if (realRelative === ".." || realRelative.startsWith(`..${path.sep}`) || path.isAbsolute(realRelative)) {
-    throw new Error(`Invalid "outputRoot": path escapes the podcast checkout through a symlink.`);
-  }
+  assertOutputPath(repoRoot, path.resolve(repoRoot, config.outputRoot));
 
   return config;
 }
 
+// Check each component, including dangling links that existsSync would miss.
+// Never follow links inside an episode bundle (including clips and file targets).
+function assertOutputPath(root, target, checkContents = false) {
+  const relative = path.relative(root, target);
+  if (!relative || relative.split(path.sep)[0] === ".." || path.isAbsolute(relative)) {
+    throw new Error('Invalid "outputRoot": path must stay inside the podcast checkout.');
+  }
+  let current = root;
+  for (const component of relative.split(path.sep)) {
+    current = path.join(current, component);
+    const entry = fs.lstatSync(current, { throwIfNoEntry: false });
+    if (!entry) return;
+    if (entry.isSymbolicLink()) throw new Error(`Unsafe outputRoot symlink: ${current}`);
+  }
+  if (checkContents) {
+    for (const entry of fs.readdirSync(target, { withFileTypes: true })) {
+      const child = path.join(target, entry.name);
+      if (entry.isSymbolicLink()) throw new Error(`Unsafe output symlink: ${child}`);
+      if (entry.isDirectory()) assertOutputPath(target, child, true);
+    }
+  }
+}
+
+function checkEpisodeOutput(repoRoot, outputRoot, episodeDir, checkContents = true) {
+  const root = path.resolve(repoRoot, outputRoot);
+  assertOutputPath(repoRoot, root);
+  assertOutputPath(root, episodeDir, checkContents);
+}
+
 module.exports = {
+  checkEpisodeOutput,
   CONFIG_FILE_NAME,
   DEFAULT_CONFIG,
   LOCAL_CONFIG_FILE_NAME,

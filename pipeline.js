@@ -13,7 +13,7 @@ const { resolveChapterImages } = require("./image-resolver");
 const { findWordMatches } = require("./transcript-check");
 const { generateVideoFromChapters } = require("./video");
 const { buildClipSuggestions } = require("./clip-suggestions");
-const { loadPostprocessConfig } = require("./config");
+const { checkEpisodeOutput, loadPostprocessConfig } = require("./config");
 const { resolveLlm } = require("./llm");
 const {
   applyTranscriptFixes,
@@ -626,6 +626,7 @@ async function discoverEpisodeData(inputOptions = {}) {
     seasonInfo.folder,
     `${episodeMeta.seasonCode}-${episodeMeta.episodeCode}-${slugify(episodeTitle)}`,
   );
+  checkEpisodeOutput(repoRoot, config.outputRoot, episodeDir);
   const stateDir = fs.existsSync(episodeState.statePath(episodeDir))
     ? episodeDir
     : episodeState.findStateDirByCode(
@@ -1120,6 +1121,7 @@ async function runPipeline(inputOptions = {}) {
     episodeFolderName,
   );
 
+  checkEpisodeOutput(repoRoot, config.outputRoot, episodeDir);
   const podcastPath = `ths/year${seasonInfo.year}/${seasonInfo.folder}/ths-${episodeMeta.seasonCode}-${episodeMeta.episodeCode}.mp3`;
   const videoPath = path.join(
     episodeDir,
@@ -1233,6 +1235,7 @@ async function runPipeline(inputOptions = {}) {
 
   onProgress("Preparing episode directory...");
 
+  checkEpisodeOutput(repoRoot, config.outputRoot, episodeDir);
   ensureDir(episodeDir);
 
   // The phase flips to "generating" before the first episode file is written, so a

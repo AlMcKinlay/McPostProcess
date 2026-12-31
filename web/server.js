@@ -85,7 +85,7 @@ const {
 } = require("../youtube");
 const { parseVttCues } = require("../vtt");
 const { generateClipVideos, generateVideoFromChapters } = require("../video");
-const { loadPostprocessConfig } = require("../config");
+const { checkEpisodeOutput, loadPostprocessConfig } = require("../config");
 const { migrateAppData } = require("../app-data");
 const {
   TodoistApiError,
@@ -632,6 +632,7 @@ function deriveEpisodeOutputPaths({ repoRoot, discovered, mp3Path }) {
     String(discovered.seasonInfo.folder || ""),
     episodeFolderName,
   );
+  checkEpisodeOutput(repoRoot, outputRoot, episodeDir);
   // The slug follows the editable title; the code is the episode's identity. When
   // this title's directory holds no state but a sibling with the same code does, the
   // sibling is the episode - state, transcripts and all - until an Approve under the
@@ -641,6 +642,7 @@ function deriveEpisodeOutputPaths({ repoRoot, discovered, mp3Path }) {
       episodeState.findStateDirByCode(path.dirname(episodeDir), codePrefix) ||
       episodeDir;
   }
+  checkEpisodeOutput(repoRoot, outputRoot, episodeDir);
   const videoPath = path.join(
     episodeDir,
     `ths-${String(discovered.episodeMeta.seasonCode)}-${String(discovered.episodeMeta.episodeCode)}.mp4`,
@@ -1358,11 +1360,27 @@ function startServer({
       try {
         const payload = JSON.parse(body || "{}");
 
+        const selected = parseEpisodeFromMp3Path(payload.mp3Path);
+        const season = resolveSeasonInfo(selected);
+        const { outputRoot } = loadPostprocessConfig(repoRoot);
+        const seasonDir = path.join(repoRoot, outputRoot, `year${season.year}`, season.folder);
+        const prefix = `${selected.seasonCode}-${selected.episodeCode}-`;
+        const checkSelection = () => {
+          checkEpisodeOutput(repoRoot, outputRoot, seasonDir, false);
+          if (!fs.existsSync(seasonDir)) return;
+          for (const name of fs.readdirSync(seasonDir)) {
+            if (name.startsWith(prefix)) {
+              checkEpisodeOutput(repoRoot, outputRoot, path.join(seasonDir, name));
+            }
+          }
+        };
+        checkSelection();
+
         // Being on the episode's branch comes first, so the overrides and state
         // read below describe the branch's version of the episode.
         let gitStatus = null;
         try {
-          const meta = parseEpisodeFromMp3Path(payload.mp3Path);
+          const meta = selected;
           gitStatus = gitEpisodeBranchStatus({
             repoRoot,
             branchName: `ep-${meta.seasonCode}-${meta.episodeCode}`,
@@ -1372,6 +1390,8 @@ function startServer({
         } catch {
           // No parseable episode code - nothing to switch to.
         }
+
+        checkSelection();
 
         // Review-phase edits saved before any generation (title, topic, description,
         // links) come back into the derived values, so a restart or crash never
@@ -1626,6 +1646,7 @@ function startServer({
         return;
       }
       try {
+        checkEpisodeOutput(repoRoot, loadPostprocessConfig(repoRoot).outputRoot, episodeDir);
         // exists:false is reported honestly: a run that is about to start writes the
         // file within moments, so the poller can tell that apart from state that was
         // deleted (or an episode folder renamed) and stop tracking it, instead of
@@ -2133,6 +2154,7 @@ function startServer({
           return;
         }
 
+        checkEpisodeOutput(repoRoot, loadPostprocessConfig(repoRoot).outputRoot, episodeDir);
         await episodeState.updateState(episodeDir, (state) => {
           if (!state) {
             return null;
