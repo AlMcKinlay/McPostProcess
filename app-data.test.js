@@ -52,5 +52,14 @@ const conflict = migrateAppData(repoRoot, conflictRoot);
 assert.equal(conflict.conflicts.some((item) => item.name === "todoist-projects.json"), true);
 assert.equal(fs.existsSync(path.join(conflictRoot, ".migration-complete.json")), false);
 
+// Compare JSON values independently of formatting and insertion order.
+const reordered = path.join(tempRoot, "reordered");
+fs.mkdirSync(reordered);
+for (const name of ["chapter-image-overrides.json", "todoist-projects.json", "youtube-oauth.json"]) {
+  fs.writeFileSync(path.join(repoRoot, "data", name), '{"a":1,"b":2}');
+  fs.writeFileSync(path.join(reordered, name), '{ "b": 2, "a": 1 }');
+}
+assert.deepEqual(migrateAppData(repoRoot, reordered).conflicts, []);
+
 fs.rmSync(tempRoot, { recursive: true, force: true });
 console.log("app data migration tests passed");

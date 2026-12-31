@@ -1,3 +1,4 @@
+const { isDeepStrictEqual } = require("node:util");
 const fs = require("node:fs");
 const path = require("node:path");
 const { chapterImageOverridesPath, readJson, writeJson } = require("./utils");
@@ -29,17 +30,17 @@ function migrateAppData(repoRoot, appDataRoot) {
         migrated.push(path.basename(destination));
       } else if (path.basename(destination) === "chapter-image-overrides.json") {
         const oldPrefix = path.relative(repoRoot, legacyManualImageDir).split(path.sep).join("/");
-        const sourceOverrides = readJson(source, {});
-        const destinationOverrides = readJson(destination, {});
+        const sourceOverrides = readJson(source, false);
+        const destinationOverrides = readJson(destination, false);
         for (const [key, value] of Object.entries(sourceOverrides)) {
           if (typeof value === "string" && value.startsWith(`${oldPrefix}/`)) {
             sourceOverrides[key] = path.join(manualImageDir, value.slice(oldPrefix.length + 1));
           }
         }
-        if (JSON.stringify(sourceOverrides) !== JSON.stringify(destinationOverrides)) {
+        if (!sourceOverrides || !isDeepStrictEqual(sourceOverrides, destinationOverrides)) {
           conflicts.push({ name: path.basename(destination), source, destination });
         }
-      } else if (!fs.readFileSync(source).equals(fs.readFileSync(destination))) {
+      } else if (!isDeepStrictEqual(readJson(source, Symbol()), readJson(destination, Symbol()))) {
         conflicts.push({ name: path.basename(destination), source, destination });
       }
     }
