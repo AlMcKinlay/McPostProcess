@@ -33,6 +33,7 @@
           "*.js",
           "embed_chapter_images.py",
           "web/**",
+          "!**/*.test.js",
           "todoist-template.json",
           "postprocess.config.example.json",
           "app/brand.json"
